@@ -488,7 +488,7 @@ function AaGlyph({
 
 function PreviewLabel({ children }: { children: string }) {
   return (
-    <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-background/85 to-transparent px-2 pb-1.5 pt-6 text-center text-[11px] font-medium text-muted-foreground">
+    <span className="pointer-events-none absolute inset-x-0 bottom-2 truncate px-3 text-center text-[11px] font-medium leading-none text-[var(--tile-label)]">
       {children}
     </span>
   )
@@ -542,6 +542,9 @@ export function CyclingAaPreview({
   size,
   sample,
   featureSettings,
+  selected = false,
+  hovered = false,
+  muted = false,
 }: {
   faces: PreviewFace[]
   rest: PreviewFace
@@ -549,6 +552,9 @@ export function CyclingAaPreview({
   size: number
   sample?: string
   featureSettings?: string
+  selected?: boolean
+  hovered?: boolean
+  muted?: boolean
 }) {
   const allFaces = faces.length > 0 ? faces : [rest]
   const morphFaces = facesMatchingRestCut(allFaces, rest)
@@ -574,10 +580,18 @@ export function CyclingAaPreview({
   return (
     <div
       className={cn(
-        'relative flex w-full shrink-0 items-center justify-center overflow-hidden rounded-none border-b border-border bg-muted/40 leading-none text-foreground',
+        'relative flex h-[156px] w-full shrink-0 items-center justify-center overflow-hidden rounded-[10px] leading-none transition-colors',
         previewPaintClass,
+        muted ? 'text-[var(--tile-ink-muted)]' : 'text-[var(--tile-ink)]',
+        selected
+          ? 'bg-[var(--tile-selected)] shadow-[inset_0_0_0_1.5px_var(--tile-ring)]'
+          : hovered
+            ? 'bg-[var(--tile-hover)]'
+            : 'bg-[var(--tile)]',
       )}
-      style={{ fontSize: `${size}rem`, minHeight: `${size * 2}rem` }}
+      style={{ fontSize: `${size}rem` }}
+      data-grid-tile=""
+      data-selected={selected ? 'true' : 'false'}
       data-preview-motion={interpolateVariation ? 'morph' : 'crossfade'}
     >
       {interpolateVariation ? (

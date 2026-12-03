@@ -153,8 +153,10 @@ async function mount(node: ReturnType<typeof createElement>) {
   }
 }
 
-function badge(host: ParentNode): HTMLElement | undefined {
-  return [...host.querySelectorAll('span')].find((node) => node.textContent === 'Two copies')
+function copyLabels(host: ParentNode): HTMLElement[] {
+  return [...host.querySelectorAll('span')].filter(
+    (node) => node.getAttribute('title') != null && node.textContent?.trim() === 'Two copies',
+  )
 }
 
 test('the library card keeps a duplicate-copy badge in list and grid', async () => {
@@ -168,7 +170,7 @@ test('the library card keeps a duplicate-copy badge in list and grid', async () 
     ),
   )
   try {
-    const badges = [...host.querySelectorAll('span')].filter((node) => node.textContent === 'Two copies')
+    const badges = copyLabels(host)
     assert.equal(badges.length, 2)
     for (const node of badges) {
       assert.equal(node.getAttribute('title'), warning)
@@ -187,7 +189,7 @@ test('a deactivated card does not keep a stale two-copies badge', async () => {
     createElement(LibraryCard, libraryProps(familyGroup(entry), 'list')),
   )
   try {
-    assert.equal(badge(host), undefined)
+    assert.equal(copyLabels(host).length, 0)
   } finally {
     await unmount()
   }
@@ -198,7 +200,7 @@ test('a card without a duplicate warning has no two-copies badge', async () => {
     createElement(LibraryCard, libraryProps(familyGroup(catalogEntry()), 'list')),
   )
   try {
-    assert.equal(badge(host), undefined)
+    assert.equal(copyLabels(host).length, 0)
   } finally {
     await unmount()
   }

@@ -1,6 +1,6 @@
 import type { CatalogEntry, SystemFace, ViewLayout } from './types'
 
-export const LIBRARY_GRID_GAP_REM = 0.75
+export const LIBRARY_GRID_GAP_REM = 1.25
 export const LIBRARY_LIST_GAP_REM = 0.5
 export const LIBRARY_OVERSCAN_ROWS = 3
 
@@ -55,10 +55,13 @@ export function libraryGridRowHeightPx(
   rootFontSize: number,
   extraLines = 0,
 ): number {
-  const preview = previewSize * 2 * rootFontSize
-  const pad = (previewSize < 3.25 ? 0.5 : 0.75) * rootFontSize
-  const identity = (1.25 + extraLines * 1.225) * rootFontSize + pad * 2
-  return Math.ceil(preview + identity + 2)
+  // Tile height is fixed. Preview size still sizes the specimen and the column.
+  void previewSize
+  void rootFontSize
+  const tile = 156
+  const metaBlock = 8 + 17
+  const detailLine = 3 + 14
+  return tile + metaBlock + Math.max(0, extraLines) * detailLine
 }
 
 export function libraryListRowHeightPx(rootFontSize: number, extraLines = 0): number {

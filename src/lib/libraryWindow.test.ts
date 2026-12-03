@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  LIBRARY_GRID_GAP_REM,
   alignLibraryWindowToRows,
   applyMeasuredCardHeights,
   catalogEntriesForPreviewCss,
   libraryCardRects,
+  libraryGapPx,
   libraryGridColumns,
+  libraryGridRowHeightPx,
   libraryGridRowHeights,
   libraryItemOffsets,
   libraryItemRect,
@@ -96,6 +99,14 @@ test('libraryWindowRange only covers visible rows plus overscan, not the full ca
   assert.ok(scrolled.start > 0)
   assert.ok(scrolled.end < 400)
   assert.ok(scrolled.end - scrolled.start < 80)
+})
+
+test('soft-tile grid rows keep a fixed specimen height and a 20px gap', () => {
+  assert.equal(LIBRARY_GRID_GAP_REM, 1.25)
+  assert.equal(libraryGapPx('grid', 16), 20)
+  assert.equal(libraryGridRowHeightPx(2, 16, 0), 181)
+  assert.equal(libraryGridRowHeightPx(6.5, 13.5, 0), 181)
+  assert.equal(libraryGridRowHeightPx(4.25, 16, 2), 181 + 34)
 })
 
 test('library window aligns to full rows so CSS grid columns stay stable', () => {

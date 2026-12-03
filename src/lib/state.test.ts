@@ -7,6 +7,7 @@ import {
   familyCopyDestinations,
   instanceInstallLabel,
   instanceInstallState,
+  gridDetailTone,
   isNotInstalledLabel,
   needsLocateSource,
 } from './state.ts'
@@ -69,6 +70,20 @@ test('isNotInstalledLabel is only true for library-only uninstalled fonts', () =
     isNotInstalledLabel(entry({ status: 'uninstalled', disabledPath: '/tmp/parked/State.otf' })),
     false,
   )
+})
+
+test('grid detail tones keep install state out of the alert colors', () => {
+  assert.equal(gridDetailTone('Update available'), 'warn')
+  assert.equal(gridDetailTone('Updates paused after restore'), 'warn')
+  assert.equal(gridDetailTone('Review incoming source'), 'warn')
+  assert.equal(gridDetailTone('Trial'), 'warn')
+  assert.equal(gridDetailTone('Two copies'), 'warn')
+  assert.equal(gridDetailTone('Source drive offline'), 'danger')
+  assert.equal(gridDetailTone('Source unreadable'), 'danger')
+  assert.equal(gridDetailTone('Web font · Preview only'), 'danger')
+  assert.equal(gridDetailTone('OTF and TTF installed'), 'danger')
+  assert.equal(gridDetailTone('3 of 5 styles active'), 'muted')
+  assert.equal(gridDetailTone('System'), 'muted')
 })
 
 test('displayStateLabel compounds installation and source facts', () => {

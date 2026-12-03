@@ -1,7 +1,7 @@
 import { memo, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { ChevronDown, FolderOpen } from 'lucide-react'
 import { AaPreview, CyclingAaPreview, PreviewRetryBoundary } from '@/components/AaPreview'
-import { NameWithFormatTags } from '@/components/Badges'
+import { GridDetailAlert, GridFormatText, GridStatusMark, NameWithFormatTags } from '@/components/Badges'
 import { SystemMenuItems } from '@/components/BatchActions'
 import { SystemCardActions } from '@/components/FontCardActions'
 import { systemFontFamily } from '@/components/FontFaceStyles'
@@ -113,6 +113,15 @@ export const SystemCard = memo(function SystemCard({
       }
   const plan = batch ?? systemBatchPlan([group])
   const muted = group.faces.length > 0 && group.faces.every((face) => face.deactivated)
+  const formats = countFormats(group.faces.map((item) => item.format)).map((item) => item.format)
+  const occupying = countFormats(
+    group.faces.filter((item) => !item.deactivated).map((item) => item.format),
+  ).map((item) => item.format)
+  const gridDockOpen = !batch && group.writable && (selected || actionsVisible)
+  const gridStatus = group.protected ? 'none' : muted ? 'deactivated' : 'installed'
+  const countLabel = showInstanceCounts
+    ? `${group.instanceCount} ${group.instanceCount === 1 ? 'instance' : 'instances'}`
+    : ''
 
   function handleCardClick(event: MouseEvent) {
     if (skipNextClick.current) {
@@ -136,7 +145,7 @@ export const SystemCard = memo(function SystemCard({
         <NameWithFormatTags
           name={group.familyName}
           isVariable={group.isVariable}
-          formats={countFormats(group.faces.map((item) => item.format)).map((item) => item.format)}
+          formats={formats}
           selected={selected}
           hideFormats={hideFormats}
         />
@@ -169,9 +178,14 @@ export const SystemCard = memo(function SystemCard({
         <div
           data-family-key={group.familyName}
           className={cn(
-            'group relative overflow-clip rounded-lg border transition-colors',
-            selected ? '!border-foreground/20 bg-muted/60' : 'border-border/80 hover:bg-muted/40',
-            muted && '[&>:not([data-no-marquee])]:opacity-50',
+            'group relative',
+            layout === 'grid'
+              ? 'min-w-0'
+              : cn(
+                  'overflow-clip rounded-lg border transition-colors',
+                  selected ? '!border-foreground/20 bg-muted/60' : 'border-border/80 hover:bg-muted/40',
+                  muted && '[&>:not([data-no-marquee])]:opacity-50',
+                ),
           )}
           {...cardChrome}
         >
@@ -228,17 +242,57 @@ export const SystemCard = memo(function SystemCard({
                 onClick={handleCardClick}
                 onContextMenu={skipClickAfterContextMenu}
                 onDoubleClick={onInspect}
-                className="flex w-full flex-col text-left"
+                className="flex w-full min-w-0 flex-col gap-2 text-left"
               >
-                <CyclingAaPreview
-                  faces={lockedPreview ? [restPreview] : previewFaces}
-                  rest={restPreview}
-                  active={hovered && !lockedPreview}
-                  size={previewSize}
-                  sample={previewSample}
-                  featureSettings={lockedPreview?.featureSettings}
-                />
-                <div className={previewSize < 3.25 ? 'p-2' : 'p-3'}>{metadata}</div>
+                <div className="relative">
+                  <CyclingAaPreview
+                    faces={lockedPreview ? [restPreview] : previewFaces}
+                    rest={restPreview}
+                    active={hovered && !lockedPreview}
+                    size={previewSize}
+                    sample={previewSample}
+                    featureSettings={lockedPreview?.featureSettings}
+                    selected={selected}
+                    hovered={hovered || actionsVisible}
+                    muted={muted}
+                  />
+                  {gridDockOpen ? null : <GridStatusMark state={gridStatus} />}
+                </div>
+                <div className="flex min-w-0 flex-col gap-[3px] px-0.5">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className={cn(
+                        'min-w-0 flex-1 truncate text-[13px] font-medium leading-[1.3]',
+                        muted ? 'text-[var(--tile-name-muted)]' : 'text-[var(--tile-ink)]',
+                      )}
+                      title={group.familyName}
+                    >
+                      {group.familyName}
+                    </span>
+                    <GridFormatText
+                      isVariable={group.isVariable}
+                      formats={formats}
+                      occupying={occupying}
+                      hideFormats={hideFormats}
+                    />
+                  </div>
+                  {group.protected ? (
+                    <GridDetailAlert tone="muted" title="System">
+                      System
+                    </GridDetailAlert>
+                  ) : null}
+                  {countLabel ? (
+                    <div className="truncate text-[11px] leading-[1.3] text-[var(--tile-meta)]">{countLabel}</div>
+                  ) : null}
+                  {showSourcePath ? (
+                    <div
+                      className="truncate font-mono text-[10.5px] leading-[1.3] text-[var(--tile-path)]"
+                      title={face.path}
+                    >
+                      {face.path}
+                    </div>
+                  ) : null}
+                </div>
               </button>
             </PreviewRetryBoundary>
           ) : (
@@ -289,6 +343,7 @@ export const SystemCard = memo(function SystemCard({
               writable={group.writable}
               busy={busy}
               visible={selected || actionsVisible}
+              appearance={layout === 'grid' ? 'soft' : 'chrome'}
               offset={showInstances}
               onDeactivate={onDeactivate}
               onUninstall={onUninstall}
@@ -296,7 +351,7 @@ export const SystemCard = memo(function SystemCard({
           )}
         </div>
       </ContextMenuTrigger>
-      <ContextMenuContent>
+      <ContextMenuContent className="rounded-[10px] shadow-[0_4px_12px_rgba(0,0,0,0.1)]">
         <ContextMenuItem onSelect={onReveal}>
           <FolderOpen /> Show in Finder
         </ContextMenuItem>

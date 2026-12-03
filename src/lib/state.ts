@@ -99,6 +99,29 @@ export function isNotInstalledLabel(entry: CatalogEntry): boolean {
   return displayStateParts(entry).includes('Not installed')
 }
 
+/** Soft-tile detail line: warn, danger, or muted. Install state is not an alert. */
+export function gridDetailTone(text: string): 'warn' | 'danger' | 'muted' {
+  if (
+    text === 'Trial' ||
+    text === 'Two copies' ||
+    text.includes('Update') ||
+    text.includes('Review') ||
+    text.includes('paused')
+  ) {
+    return 'warn'
+  }
+  if (
+    text.includes('offline') ||
+    text.includes('unreadable') ||
+    text.includes('missing') ||
+    text.includes('Preview') ||
+    text.toLowerCase().includes('installed')
+  ) {
+    return 'danger'
+  }
+  return 'muted'
+}
+
 export function needsLocateSource(entry: CatalogEntry): boolean {
   if (entry.previewOnly) return entry.sourceAvailability === 'missing' || entry.status === 'source-missing'
   return (
