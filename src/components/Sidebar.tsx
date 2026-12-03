@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { AdobeLogo, TrialBadge } from '@/components/Badges'
 import {
   ALargeSmall,
@@ -71,6 +72,7 @@ import {
   type AppUpdateInstallPhase,
   shouldShowUpdatesTab,
 } from '@/lib/app-update'
+import { anchoredMenuCoords, type MenuCoords } from '@/lib/menuPosition'
 import { cn } from '@/lib/utils'
 import { SidebarResizeHandle } from '@/components/SidebarResizeHandle'
 import { useSidebarResize } from '@/components/useSidebarResize'
@@ -1663,7 +1665,7 @@ export function Sidebar({
   )
 }
 
-function ProjectSortMenu({
+export function ProjectSortMenu({
   value,
   open,
   onOpenChange,
@@ -1675,11 +1677,39 @@ function ProjectSortMenu({
   onChange: (value: ProjectSortMode) => void
 }) {
   const rootRef = useRef<HTMLDivElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const [coords, setCoords] = useState<MenuCoords | null>(null)
+
+  useLayoutEffect(() => {
+    if (!open) return
+    function place() {
+      const trigger = rootRef.current?.getBoundingClientRect()
+      if (!trigger) return
+      const menu = menuRef.current?.getBoundingClientRect()
+      const next = anchoredMenuCoords(
+        trigger,
+        { width: menu?.width || 176, height: menu?.height || 72 },
+        'down',
+        'end',
+      )
+      setCoords((current) =>
+        current && current.top === next.top && current.left === next.left ? current : next,
+      )
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [open])
 
   useEffect(() => {
     if (!open) return
     function onPointerDown(event: PointerEvent) {
-      if (rootRef.current?.contains(event.target as Node)) return
+      const target = event.target as Node
+      if (rootRef.current?.contains(target) || menuRef.current?.contains(target)) return
       onOpenChange(false)
     }
     function onKeyDown(event: KeyboardEvent) {
@@ -1711,37 +1741,46 @@ function ProjectSortMenu({
       >
         <Ellipsis />
       </Button>
-      {open ? (
-        <div
-          role="menu"
-          aria-label="Sort projects"
-          className="absolute top-full right-0 z-50 mt-0.5 min-w-44 rounded-md border bg-popover p-1 shadow-sm"
-        >
-          {(
-            [
-              { id: 'name', label: 'Sort by name' },
-              { id: 'added', label: 'Sort by date added' },
-            ] as const
-          ).map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              role="menuitemradio"
-              aria-checked={value === option.id}
-              className="relative flex w-full cursor-default items-center rounded-md py-1.5 pr-2 pl-8 text-left text-sm outline-none hover:bg-muted"
-              onClick={() => {
-                onChange(option.id)
-                onOpenChange(false)
-              }}
+      {open
+        ? createPortal(
+            <div
+              ref={menuRef}
+              role="menu"
+              aria-label="Sort projects"
+              style={
+                coords
+                  ? { top: coords.top, left: coords.left }
+                  : { top: 0, left: 0, visibility: 'hidden' }
+              }
+              className="fixed z-50 min-w-44 rounded-md border bg-popover p-1 shadow-sm"
             >
-              {value === option.id ? (
-                <Check className="pointer-events-none absolute left-2 size-4" />
-              ) : null}
-              {option.label}
-            </button>
-          ))}
-        </div>
-      ) : null}
+              {(
+                [
+                  { id: 'name', label: 'Sort by name' },
+                  { id: 'added', label: 'Sort by date added' },
+                ] as const
+              ).map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={value === option.id}
+                  className="relative flex w-full cursor-default items-center rounded-md py-1.5 pr-2 pl-8 text-left text-sm outline-none hover:bg-muted"
+                  onClick={() => {
+                    onChange(option.id)
+                    onOpenChange(false)
+                  }}
+                >
+                  {value === option.id ? (
+                    <Check className="pointer-events-none absolute left-2 size-4" />
+                  ) : null}
+                  {option.label}
+                </button>
+              ))}
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   )
 }
