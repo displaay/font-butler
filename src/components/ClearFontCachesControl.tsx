@@ -86,11 +86,13 @@ export function LogoutFailedDialog({
 
 export function ClearFontCachesControl({
   disabled,
+  buttonClassName,
   onClear,
   onLogOut,
   onProbe,
 }: {
   disabled?: boolean
+  buttonClassName?: string
   onClear: () => Promise<unknown>
   onLogOut: () => Promise<unknown>
   onProbe?: () => Promise<unknown>
@@ -136,6 +138,7 @@ export function ClearFontCachesControl({
         type="button"
         size="sm"
         variant="outline"
+        className={buttonClassName}
         disabled={disabled || phase === 'clearing'}
         onClick={() => {
           setError(null)
@@ -300,11 +303,13 @@ type AllPhase = 'idle' | 'confirm' | 'clearing' | 'done' | 'logout-failed' | 'pr
 
 export function ClearAllFontCachesControl({
   disabled,
+  buttonClassName,
   onClearAll,
   onLogOut,
   onProbe,
 }: {
   disabled?: boolean
+  buttonClassName?: string
   onClearAll: () => Promise<ClearAllFontCachesOutcome>
   onLogOut: () => Promise<unknown>
   onProbe?: () => Promise<unknown>
@@ -353,6 +358,7 @@ export function ClearAllFontCachesControl({
         type="button"
         size="sm"
         variant="outline"
+        className={buttonClassName}
         disabled={disabled || phase === 'clearing'}
         onClick={() => {
           setError(null)

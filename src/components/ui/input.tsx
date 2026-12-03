@@ -16,10 +16,12 @@ function Input({ className, ...props }: ComponentProps<'input'>) {
 
 function PasswordInput({
   className,
+  inputClassName,
   disabled,
   onReveal,
   ...props
 }: ComponentProps<'input'> & {
+  inputClassName?: string
   onReveal?: () => Promise<void> | void
 }) {
   const [visible, setVisible] = useState(false)
@@ -48,7 +50,7 @@ function PasswordInput({
         type={visible ? 'text' : 'password'}
         autoComplete="off"
         spellCheck={false}
-        className="pr-8"
+        className={cn('pr-8', inputClassName)}
       />
       <button
         type="button"

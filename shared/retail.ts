@@ -808,14 +808,14 @@ export function retailListingHasLocalFile(entry: RetailLibraryEntry): boolean {
 
 /**
  * Shown when Install is asked for a Displaay retail row whose bytes were never downloaded.
- * The Settings toggle is "Displaay retail sync" under Watch folders. Downloading is Sync,
+ * The Settings toggle is "Displaay retail sync" under Displaay. Downloading is Sync,
  * or turning the family on — the same words the retail pane already uses.
  */
 export const RETAIL_NOT_DOWNLOADED_SYNC_OFF =
-  'This Displaay retail font has not been downloaded. Turn on Displaay retail sync in Settings → Watch folders. Nothing is downloaded until you Sync or turn the family on.'
+  'This Displaay retail font has not been downloaded. Turn on Displaay retail sync in Settings → Displaay. Nothing is downloaded until you Sync or turn the family on.'
 
 export const RETAIL_NOT_DOWNLOADED_SYNC_ON =
-  'This Displaay retail font has not been downloaded. In Settings → Watch folders, Sync or turn the family on to download it.'
+  'This Displaay retail font has not been downloaded. In Settings → Displaay, Sync or turn the family on to download it.'
 
 /**
  * True when this retail row has no source because it was never downloaded.
