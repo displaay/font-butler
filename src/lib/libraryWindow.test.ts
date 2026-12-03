@@ -128,7 +128,8 @@ test('list and text row estimates match the flat row and specimen band', () => {
   assert.equal(libraryGapPx('list', 16), 0)
   assert.equal(libraryGapPx('text', 16), 0)
   assert.equal(libraryListRowHeightPx(16, 0), 57)
-  assert.equal(libraryListRowHeightPx(13.5, 2), 56 + 36 + 1)
+  assert.equal(libraryListRowHeightPx(16, 1), 57)
+  assert.equal(libraryListRowHeightPx(16, 2), 69)
   assert.equal(libraryTextBandPadPx(4.25, 16), 22)
   assert.equal(libraryTextRowHeightPx(4.25, 16, 0, 1), Math.ceil(1 + 44 + 8 + 28 + 4.25 * 1.2 * 16))
   assert.ok(libraryTextRowHeightPx(6.5, 16, 0, 2) > libraryTextRowHeightPx(4.25, 16, 0, 1))
@@ -201,6 +202,17 @@ test('grid height estimates include system lines, stacked alerts, and source pat
     }),
     1,
   )
+})
+
+test('one list detail line stays inside the 56px row', () => {
+  assert.equal(libraryListRowHeightPx(16, 0), 57)
+  assert.equal(libraryListRowHeightPx(16, 1), 57)
+  assert.equal(libraryListRowHeightPx(13.5, 1), 57)
+  // 17.5 name + 15.6 meta + two 14.3 details + three 2px gaps = 67.7, then the divider.
+  assert.equal(libraryListRowHeightPx(16, 2), 69)
+  assert.equal(libraryListRowHeightPx(16, 3), 85)
+  assert.ok(libraryListRowHeightPx(16, 2) > libraryListRowHeightPx(16, 1))
+  assert.ok(libraryListRowHeightPx(16, 2) < 56 + 18 * 2 + 1)
 })
 
 test('list and text extra lines skip inline metadata and update indicators', () => {

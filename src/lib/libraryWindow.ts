@@ -206,10 +206,12 @@ export function libraryTextBandPadPx(previewSize: number, rootFontSize: number):
 
 export function libraryListRowHeightPx(rootFontSize: number, extraLines = 0): number {
   // Collapsed estimate only. Expanded style rows are measured via itemHeights.
-  // 14px name + 12px metadata fit inside the 56px row; extra lines hang below it.
-  void rootFontSize
-  const extra = Math.max(0, extraLines) * 18
-  return LIBRARY_LIST_ROW_MIN_PX + extra + LIBRARY_ROW_DIVIDER_PX
+  // The identity stack is inside min-h-14: 14px/1.25 name, 12px/1.3 meta, then
+  // 11px/1.3 detail lines, with gap-0.5 between each. One detail still fits in 56px.
+  const lines = Math.max(0, extraLines)
+  const gap = 0.125 * rootFontSize
+  const content = 14 * 1.25 + 12 * 1.3 + lines * 11 * 1.3 + (1 + lines) * gap
+  return Math.ceil(Math.max(LIBRARY_LIST_ROW_MIN_PX, content) + LIBRARY_ROW_DIVIDER_PX)
 }
 
 export function libraryTextRowHeightPx(
