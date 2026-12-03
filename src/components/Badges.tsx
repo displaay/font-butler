@@ -130,10 +130,11 @@ export function GridLocationIcons({
   )
 }
 
-export type RowStatus = 'installed' | 'deactivated' | 'idle'
+export type RowStatus = 'installed' | 'deactivated' | 'idle' | 'none'
 
 /** List, text, and expanded-style status mark. Installed is a 6px dot; the deactivated ring is 7px (5px in style rows). */
 export function RowStatusDot({ state, size = 'md' }: { state: RowStatus; size?: 'sm' | 'md' }) {
+  if (state === 'none') return null
   const box = size === 'sm' ? 'size-[5px]' : state === 'deactivated' ? 'size-[7px]' : 'size-[6px]'
   if (state === 'deactivated') {
     return (
@@ -151,7 +152,7 @@ export function RowStatusDot({ state, size = 'md' }: { state: RowStatus; size?: 
         role="img"
         aria-label="Installed"
         title="Installed"
-        className={cn(box, 'inline-block shrink-0 rounded-full bg-[#22C55E]')}
+        className={cn(box, 'inline-block shrink-0 rounded-full bg-[var(--row-dot-installed)]')}
       />
     )
   }

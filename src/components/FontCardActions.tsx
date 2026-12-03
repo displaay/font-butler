@@ -309,7 +309,11 @@ function SplitUninstallIcon({
               'size-7',
               soft
                 ? cn('rounded-none bg-[#FEF2F2] text-[#B91C1C] dark:bg-[#450A0A] dark:text-[#FCA5A5]', softFocusInsetClass)
-                : cn('rounded-l-md rounded-r-none', destructiveIconClass),
+                : cn(
+                    'rounded-l-md rounded-r-none',
+                    destructiveIconClass,
+                    appearance === 'row' && rowFocusClass,
+                  ),
             )}
             onClick={(event) => {
               event.preventDefault()
@@ -341,7 +345,11 @@ function SplitUninstallIcon({
                     'rounded-none bg-[#FEE2E2] text-[#B91C1C] dark:bg-[#7F1D1D] dark:text-[#FCA5A5]',
                     softFocusInsetClass,
                   )
-                : cn(destructiveIconClass, 'rounded-l-none rounded-r-md border-l !border-red-200/70 dark:!border-red-500/20'),
+                : cn(
+                    destructiveIconClass,
+                    'rounded-l-none rounded-r-md border-l !border-red-200/70 dark:!border-red-500/20',
+                    appearance === 'row' && rowFocusClass,
+                  ),
             )}
             onClick={(event) => {
               event.preventDefault()

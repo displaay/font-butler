@@ -11,7 +11,6 @@ import {
   libraryCardMeasureEpoch,
   libraryGapPx,
   libraryGridColumns,
-  libraryGridRowHeightPx,
   libraryRowHeightPx,
   libraryWindowMetrics,
   retainMeasuredCardHeights,
@@ -159,8 +158,8 @@ export function useLibraryWindow(options: {
           if (boxHeight > 0) mountedHeights.set(key, boxHeight)
         }
         const estimated =
-          layout === 'grid' && itemExtraLines && itemExtraLines.length === count
-            ? itemExtraLines.map((lines) => libraryGridRowHeightPx(previewSize, rootFontSize, lines))
+          itemExtraLines && itemExtraLines.length === count
+            ? itemExtraLines.map((lines) => libraryRowHeightPx(layout, previewSize, rootFontSize, lines, sampleLines))
             : itemKeys.map(() => estimatedRowHeight)
         measuredHeightsRef.current = retainMeasuredCardHeights(
           measuredHeightsRef.current,

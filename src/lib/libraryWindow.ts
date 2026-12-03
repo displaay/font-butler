@@ -9,6 +9,8 @@ export const LIBRARY_GRID_GAP_REM = 1.25
 export const LIBRARY_LIST_GAP_REM = 0
 export const LIBRARY_LIST_ROW_MIN_PX = 56
 export const LIBRARY_ROW_DIVIDER_PX = 1
+/** Text micro-header matches the 28px row action cluster, not the 16px label. */
+export const LIBRARY_TEXT_HEADER_PX = 28
 export const LIBRARY_OVERSCAN_ROWS = 3
 
 export function gridCardMinWidthRem(previewSize: number): number {
@@ -72,17 +74,20 @@ export function libraryGridRowHeightPx(
 }
 
 const GRID_INSTALL_STATE_LINES = new Set(['Installed', 'Deactivated', 'Not installed'])
+/** Update available is a right-side indicator in list and text, not a line under the row. */
+const LIST_INLINE_STATE_LINES = new Set(['Installed', 'Deactivated', 'Not installed', 'Update available'])
 
-/** Detail lines under a library soft tile: alerts, duplicate copies, subtitle, source paths. */
-export function catalogGridExtraLines(
-  group: FamilyGroup,
-  options: { retail?: RetailSyncView | null; subtitle: boolean; showSourcePath: boolean },
-): number {
+function stateDetailLines(group: FamilyGroup, inline: ReadonlySet<string>): number {
   let lines = 0
   for (const part of displayStateParts(familyBadgeEntry(group))) {
-    if (!GRID_INSTALL_STATE_LINES.has(part)) lines += 1
+    if (!inline.has(part)) lines += 1
   }
-  if (hasRetailSyncedSource(group, options.retail) && options.retail?.mode === 'trial') lines += 1
+  return lines
+}
+
+function hangingDetailLines(group: FamilyGroup, retail?: RetailSyncView | null): number {
+  let lines = 0
+  if (hasRetailSyncedSource(group, retail) && retail?.mode === 'trial') lines += 1
   if (mixedFormatWarning(occupyingFormats(group.entries))) lines += 1
   if (familyStatusSummary(group)) lines += 1
   const copies = new Set<string>()
@@ -91,8 +96,29 @@ export function catalogGridExtraLines(
       copies.add(entry.activationWarning)
     }
   }
-  lines += copies.size
+  return lines + copies.size
+}
+
+/** Detail lines under a library soft tile: alerts, duplicate copies, subtitle, source paths. */
+export function catalogGridExtraLines(
+  group: FamilyGroup,
+  options: { retail?: RetailSyncView | null; subtitle: boolean; showSourcePath: boolean },
+): number {
+  let lines = stateDetailLines(group, GRID_INSTALL_STATE_LINES) + hangingDetailLines(group, options.retail)
   if (options.subtitle) lines += 1
+  if (options.showSourcePath) lines += group.entries.length
+  return lines
+}
+
+/**
+ * Lines under a list row or text header. Instance counts and added dates sit in the
+ * base metadata line, and "Update available" is an indicator, so neither adds height.
+ */
+export function catalogListExtraLines(
+  group: FamilyGroup,
+  options: { retail?: RetailSyncView | null; showSourcePath: boolean },
+): number {
+  let lines = stateDetailLines(group, LIST_INLINE_STATE_LINES) + hangingDetailLines(group, options.retail)
   if (options.showSourcePath) lines += group.entries.length
   return lines
 }
@@ -107,6 +133,14 @@ export function systemGridExtraLines(
   if (options.subtitle) lines += 1
   if (options.showSourcePath) lines += 1
   return lines
+}
+
+/** A system list or text row. The System label and instance count are inline; only a path hangs below. */
+export function systemListExtraLines(
+  _group: { protected: boolean },
+  options: { showSourcePath: boolean },
+): number {
+  return options.showSourcePath ? 1 : 0
 }
 
 /** A measured card height, valid only while its estimate still matches. */
@@ -185,7 +219,7 @@ export function libraryTextRowHeightPx(
   sampleLines = 1,
 ): number {
   const pad = libraryTextBandPadPx(previewSize, rootFontSize) * 2
-  const header = 16 + Math.max(0, extraLines) * 18
+  const header = LIBRARY_TEXT_HEADER_PX + Math.max(0, extraLines) * 18
   const sample = Math.max(1, sampleLines) * previewSize * 1.2 * rootFontSize
   return Math.ceil(LIBRARY_ROW_DIVIDER_PX + pad + 8 + header + sample)
 }

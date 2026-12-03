@@ -6,6 +6,7 @@ import {
   applyMeasuredCardHeights,
   catalogEntriesForPreviewCss,
   catalogGridExtraLines,
+  catalogListExtraLines,
   libraryCardMeasureEpoch,
   libraryCardRects,
   libraryGapPx,
@@ -26,6 +27,7 @@ import {
   resolveScrollToFamily,
   retainMeasuredCardHeights,
   systemGridExtraLines,
+  systemListExtraLines,
   sameLibraryWindow,
   sliceLibraryWindow,
   systemFacesForPreviewCss,
@@ -128,7 +130,7 @@ test('list and text row estimates match the flat row and specimen band', () => {
   assert.equal(libraryListRowHeightPx(16, 0), 57)
   assert.equal(libraryListRowHeightPx(13.5, 2), 56 + 36 + 1)
   assert.equal(libraryTextBandPadPx(4.25, 16), 22)
-  assert.equal(libraryTextRowHeightPx(4.25, 16, 0, 1), Math.ceil(1 + 44 + 8 + 16 + 4.25 * 1.2 * 16))
+  assert.equal(libraryTextRowHeightPx(4.25, 16, 0, 1), Math.ceil(1 + 44 + 8 + 28 + 4.25 * 1.2 * 16))
   assert.ok(libraryTextRowHeightPx(6.5, 16, 0, 2) > libraryTextRowHeightPx(4.25, 16, 0, 1))
   assert.ok(libraryTextRowHeightPx(4.25, 16, 2, 1) > libraryTextRowHeightPx(4.25, 16, 0, 1))
 })
@@ -199,6 +201,33 @@ test('grid height estimates include system lines, stacked alerts, and source pat
     }),
     1,
   )
+})
+
+test('list and text extra lines skip inline metadata and update indicators', () => {
+  const plain = familyGroup([entry('plain', 'Plain')])
+  assert.equal(catalogListExtraLines(plain, { showSourcePath: false }), 0)
+  assert.equal(catalogListExtraLines(plain, { showSourcePath: true }), 1)
+
+  const outdated = entry('old', 'Old')
+  outdated.status = 'outdated'
+  assert.equal(catalogListExtraLines(familyGroup([outdated], 'outdated'), { showSourcePath: false }), 0)
+  assert.equal(catalogGridExtraLines(familyGroup([outdated], 'outdated'), { subtitle: false, showSourcePath: false }), 1)
+
+  const held = entry('held', 'Held')
+  held.status = 'outdated'
+  held.updateHold = 'restore'
+  assert.equal(catalogListExtraLines(familyGroup([held], 'outdated'), { showSourcePath: false }), 1)
+
+  const copy = entry('copy', 'Copy')
+  copy.activationWarning = 'Two copies of Regular are active'
+  assert.equal(catalogListExtraLines(familyGroup([copy]), { showSourcePath: false }), 1)
+
+  const two = familyGroup([entry('a', 'Paths'), entry('b', 'Paths')])
+  assert.equal(catalogListExtraLines(two, { showSourcePath: true }), 2)
+
+  assert.equal(systemListExtraLines({ protected: true }, { showSourcePath: false }), 0)
+  assert.equal(systemListExtraLines({ protected: true }, { showSourcePath: true }), 1)
+  assert.equal(systemGridExtraLines({ protected: true }, { subtitle: true, showSourcePath: false }), 2)
 })
 
 function heightsOf(retained: ReadonlyMap<string, { height: number }>): Map<string, number> {

@@ -526,6 +526,86 @@ test('system grid cards distinguish protected fonts from writable ones', async (
   }
 })
 
+test('protected system fonts omit the status dot in list and text and keep the System label', async () => {
+  const protectedGroup = systemGroup([systemFace({ familyName: 'SF Pro', path: '/System/Library/Fonts/SFPro.ttf' })], {
+    familyName: 'SF Pro',
+  })
+  const { host, unmount } = await mount(
+    createElement(
+      'div',
+      null,
+      createElement(SystemCard, {
+        group: protectedGroup,
+        layout: 'list',
+        previewSize: 4,
+        selected: false,
+        busy: false,
+        batch: null,
+        onSelect: () => {},
+        onInspect: () => {},
+        onReveal: () => {},
+        onUninstall: () => {},
+        onDeactivate: () => {},
+      }),
+      createElement(SystemCard, {
+        group: { ...protectedGroup, key: 'SF Pro Text', familyName: 'SF Pro Text' },
+        layout: 'text',
+        previewSize: 4,
+        selected: false,
+        busy: false,
+        batch: null,
+        onSelect: () => {},
+        onInspect: () => {},
+        onReveal: () => {},
+        onUninstall: () => {},
+        onDeactivate: () => {},
+      }),
+    ),
+  )
+  try {
+    const list = host.querySelector('[data-family-key="SF Pro"]') as HTMLElement
+    const text = host.querySelector('[data-family-key="SF Pro Text"]') as HTMLElement
+    assert.equal(list.querySelector('[aria-label="Installed"]'), null)
+    assert.equal(list.querySelector('[aria-label="Not installed"]'), null)
+    assert.match(list.textContent ?? '', /System/)
+    assert.equal(text.querySelector('[aria-label="Installed"]'), null)
+    assert.match(text.textContent ?? '', /System/)
+  } finally {
+    await unmount()
+  }
+})
+
+test('row format uninstall keeps a visible focus ring', async () => {
+  const otf = entry({
+    id: 'row-otf',
+    familyName: 'Row Mix',
+    format: 'otf',
+    sourcePath: '/tmp/RowMix.otf',
+    installedPath: '/Library/Fonts/RowMix.otf',
+  })
+  const ttf = entry({
+    id: 'row-ttf',
+    familyName: 'Row Mix',
+    format: 'ttf',
+    sourcePath: '/tmp/RowMix.ttf',
+    installedPath: '/Library/Fonts/RowMix.ttf',
+  })
+  const { host, unmount } = await mount(
+    createElement(LibraryCard, libraryProps(group([otf, ttf], { familyName: 'Row Mix', instanceCount: 2 }), 'list')),
+  )
+  try {
+    const uninstall = host.querySelector('[aria-label="Uninstall"]') as HTMLButtonElement
+    const format = host.querySelector('[aria-label="Uninstall format"]') as HTMLButtonElement
+    assert.match(uninstall.className, /focus-visible:ring-2/)
+    assert.match(uninstall.className, /focus-visible:ring-\[var\(--tile-ring\)\]/)
+    assert.match(uninstall.className, /focus-visible:ring-offset-\[var\(--background\)\]/)
+    assert.match(format.className, /focus-visible:ring-2/)
+    assert.match(format.className, /focus-visible:ring-offset-\[var\(--background\)\]/)
+  } finally {
+    await unmount()
+  }
+})
+
 test('hover and selection mark a list row hot so adjacent hairlines can hide', async () => {
   const installed = installedFamily()
   installed.familyName = 'Hot Family'

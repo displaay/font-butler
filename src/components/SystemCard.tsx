@@ -142,7 +142,7 @@ export const SystemCard = memo(function SystemCard({
 
   const rowLayout = layout === 'list' || layout === 'text'
   const rowHot = selected || actionsVisible
-  const rowStatus: RowStatus = muted ? 'deactivated' : 'installed'
+  const rowStatus: RowStatus = group.protected ? 'none' : muted ? 'deactivated' : 'installed'
   const textPad = `${libraryTextBandPadRem(previewSize)}rem`
   const rowNameClass = cn(
     'min-w-0 truncate font-medium',
@@ -208,7 +208,7 @@ export const SystemCard = memo(function SystemCard({
                 onDoubleClick={onInspect}
                 className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-1"
               >
-                <RowStatusDot state={rowStatus} />
+                {rowStatus === 'none' ? null : <RowStatusDot state={rowStatus} />}
                 <span className={rowNameClass} title={group.familyName}>
                   {group.familyName}
                 </span>
@@ -335,9 +335,11 @@ export const SystemCard = memo(function SystemCard({
                         muted ? 'text-[var(--row-ink-muted)]' : 'text-[var(--row-ink)]',
                       )}
                     >
-                      <span className="inline-flex w-[7px] shrink-0 justify-center">
-                        <RowStatusDot state={rowStatus} />
-                      </span>
+                      {rowStatus === 'none' ? null : (
+                        <span className="inline-flex w-[7px] shrink-0 justify-center">
+                          <RowStatusDot state={rowStatus} />
+                        </span>
+                      )}
                       <AaPreview
                         chrome="bare"
                         family={previewFamily}
