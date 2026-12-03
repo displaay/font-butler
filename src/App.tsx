@@ -1609,6 +1609,7 @@ function AppShell() {
     previewSize: gridPreviewSize,
     extraLines: (showSources ? 1 : 0) + (browseSubtitleShown ? 1 : 0),
     itemExtraLines: browseItemExtraLines,
+    tab,
     sampleLines: viewLayout === 'text' ? estimateTextPreviewLines(sampleText, gridPreviewSize) : 1,
     viewportRef: libraryViewportRef,
     gridRef: libraryGridRef,

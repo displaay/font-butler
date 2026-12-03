@@ -187,40 +187,85 @@ test('grid height estimates include system lines, stacked alerts, and source pat
   )
 })
 
-test('measured card heights survive unmount and reset when the layout epoch changes', () => {
-  const first = retainMeasuredCardHeights(
+function heightsOf(retained: ReadonlyMap<string, { height: number }>): Map<string, number> {
+  return new Map([...retained].map(([key, entry]) => [key, entry.height]))
+}
+
+test('list and text views drop measured heights once a row unmounts', () => {
+  const estimated = [72, 72]
+  const mounted = retainMeasuredCardHeights(new Map(), ['A', 'B'], new Map([['A', 640]]), estimated, {
+    reset: false,
+    retainUnmounted: false,
+  })
+  assert.equal(mounted.get('A')?.height, 640)
+  const unmounted = retainMeasuredCardHeights(mounted, ['A', 'B'], new Map(), estimated, {
+    reset: false,
+    retainUnmounted: false,
+  })
+  assert.equal(unmounted.has('A'), false)
+  assert.deepEqual(applyMeasuredCardHeights(['A', 'B'], estimated, heightsOf(unmounted)), [72, 72])
+})
+
+test('grid view keeps a measured height across unmount while the estimate matches', () => {
+  const estimated = [198, 181]
+  const mounted = retainMeasuredCardHeights(
     new Map(),
-    ['System', 'Plain', 'Offline'],
-    new Map([
-      ['System', 198],
-      ['Plain', 181],
-    ]),
-    false,
+    ['System', 'Plain'],
+    new Map([['System', 210]]),
+    estimated,
+    { reset: false, retainUnmounted: true },
   )
-  const scrolled = retainMeasuredCardHeights(first, ['System', 'Plain', 'Offline'], new Map([['Offline', 249]]), false)
-  assert.equal(scrolled.get('System'), 198)
-  assert.equal(scrolled.get('Plain'), 181)
-  assert.deepEqual(
-    applyMeasuredCardHeights(['System', 'Plain', 'Offline'], [198, 181, 249], scrolled),
-    [198, 181, 249],
-  )
+  const scrolled = retainMeasuredCardHeights(mounted, ['System', 'Plain'], new Map(), estimated, {
+    reset: false,
+    retainUnmounted: true,
+  })
+  assert.equal(scrolled.get('System')?.height, 210)
+  assert.equal(scrolled.get('System')?.estimated, 198)
+  assert.deepEqual(applyMeasuredCardHeights(['System', 'Plain'], estimated, heightsOf(scrolled)), [210, 181])
 
-  const pruned = retainMeasuredCardHeights(scrolled, ['System', 'Offline'], new Map(), false)
+  const pruned = retainMeasuredCardHeights(scrolled, ['System'], new Map(), [198], {
+    reset: false,
+    retainUnmounted: true,
+  })
   assert.equal(pruned.has('Plain'), false)
-  assert.equal(pruned.get('System'), 198)
+  assert.equal(pruned.get('System')?.height, 210)
+})
 
-  const reset = retainMeasuredCardHeights(pruned, ['System', 'Offline'], new Map([['Offline', 249]]), true)
-  assert.equal(reset.has('System'), false)
-  assert.equal(reset.get('Offline'), 249)
-  assert.deepEqual(applyMeasuredCardHeights(['System', 'Offline'], [198, 232], reset), [198, 249])
+test('grid view drops a retained height when the card estimate changes', () => {
+  const before = retainMeasuredCardHeights(new Map(), ['Family', 'Other'], new Map([['Family', 249], ['Other', 198]]), [249, 198], {
+    reset: false,
+    retainUnmounted: true,
+  })
+  const filtered = retainMeasuredCardHeights(before, ['Family', 'Other'], new Map(), [181, 198], {
+    reset: false,
+    retainUnmounted: true,
+  })
+  assert.equal(filtered.has('Family'), false)
+  assert.equal(filtered.get('Other')?.height, 198)
+  assert.deepEqual(applyMeasuredCardHeights(['Family', 'Other'], [181, 198], heightsOf(filtered)), [181, 198])
+})
 
-  const base = { layout: 'grid' as const, columns: 4, previewSize: 2, extraLines: 0, sampleLines: 1 }
+test('switching library, system, or updates clears cached measurements', () => {
+  const base = { layout: 'grid' as const, columns: 4, previewSize: 2, extraLines: 0, sampleLines: 1, tab: 'library' }
   assert.equal(libraryCardMeasureEpoch(base), libraryCardMeasureEpoch({ ...base }))
   assert.notEqual(libraryCardMeasureEpoch(base), libraryCardMeasureEpoch({ ...base, layout: 'list' }))
   assert.notEqual(libraryCardMeasureEpoch(base), libraryCardMeasureEpoch({ ...base, columns: 2 }))
   assert.notEqual(libraryCardMeasureEpoch(base), libraryCardMeasureEpoch({ ...base, extraLines: 1 }))
   assert.notEqual(libraryCardMeasureEpoch(base), libraryCardMeasureEpoch({ ...base, previewSize: 4 }))
   assert.notEqual(libraryCardMeasureEpoch(base), libraryCardMeasureEpoch({ ...base, sampleLines: 3 }))
+  assert.notEqual(libraryCardMeasureEpoch(base), libraryCardMeasureEpoch({ ...base, tab: 'system' }))
+  assert.notEqual(libraryCardMeasureEpoch(base), libraryCardMeasureEpoch({ ...base, tab: 'updates' }))
+
+  const cached = retainMeasuredCardHeights(new Map(), ['Helvetica'], new Map([['Helvetica', 198]]), [198], {
+    reset: false,
+    retainUnmounted: true,
+  })
+  const switched = retainMeasuredCardHeights(cached, ['Helvetica'], new Map(), [198], {
+    reset: libraryCardMeasureEpoch(base) !== libraryCardMeasureEpoch({ ...base, tab: 'system' }),
+    retainUnmounted: true,
+  })
+  assert.equal(switched.has('Helvetica'), false)
+  assert.deepEqual(applyMeasuredCardHeights(['Helvetica'], [198], heightsOf(switched)), [198])
 })
 
 test('library window aligns to full rows so CSS grid columns stay stable', () => {

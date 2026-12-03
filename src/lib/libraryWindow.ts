@@ -106,36 +106,54 @@ export function systemGridExtraLines(
   return lines
 }
 
-/** Cache key for measured card heights. Changes when the row structure changes. */
+/** A measured card height, valid only while its estimate still matches. */
+export type RetainedCardHeight = {
+  height: number
+  estimated: number
+}
+
+/** Cache key for measured card heights. Changes when the row structure or tab changes. */
 export function libraryCardMeasureEpoch(input: {
   layout: ViewLayout
   columns: number
   previewSize: number
   extraLines: number
   sampleLines: number
+  tab: string
 }): string {
-  return [input.layout, input.columns, input.previewSize, input.extraLines, input.sampleLines].join('|')
+  return [input.layout, input.columns, input.previewSize, input.extraLines, input.sampleLines, input.tab].join('|')
 }
 
 /**
- * Keep measured card heights after their rows unmount. `reset` drops the cache
- * when layout, columns, or view options change; keys that left the list are dropped.
+ * Keep grid measurements after a row unmounts, and only while that card's
+ * estimated height is unchanged. List and text views pass `retainUnmounted: false`
+ * because expansion is local state that resets when the card unmounts.
+ * `reset` drops the cache when layout, columns, view options, or the active tab change.
  */
 export function retainMeasuredCardHeights(
-  retained: ReadonlyMap<string, number>,
+  retained: ReadonlyMap<string, RetainedCardHeight>,
   keys: readonly string[],
   mounted: ReadonlyMap<string, number>,
-  reset: boolean,
-): Map<string, number> {
+  estimated: readonly number[],
+  options: { reset: boolean; retainUnmounted: boolean },
+): Map<string, RetainedCardHeight> {
   const live = new Set(keys)
-  const next = new Map<string, number>()
-  if (!reset) {
-    for (const [key, height] of retained) {
-      if (live.has(key) && height > 0) next.set(key, height)
+  const estimateByKey = new Map<string, number>()
+  keys.forEach((key, index) => {
+    const value = estimated[index]
+    estimateByKey.set(key, Number.isFinite(value) ? value : 0)
+  })
+  const next = new Map<string, RetainedCardHeight>()
+  if (!options.reset && options.retainUnmounted) {
+    for (const [key, entry] of retained) {
+      if (!live.has(key) || entry.height <= 0) continue
+      if (estimateByKey.get(key) !== entry.estimated) continue
+      next.set(key, entry)
     }
   }
   for (const [key, height] of mounted) {
-    if (live.has(key) && height > 0) next.set(key, height)
+    if (!live.has(key) || height <= 0) continue
+    next.set(key, { height, estimated: estimateByKey.get(key) ?? 0 })
   }
   return next
 }
