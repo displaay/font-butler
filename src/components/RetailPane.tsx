@@ -2,7 +2,17 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { ChevronDown, Filter, Loader2, Search } from 'lucide-react'
 import { DisplaayMark } from '@/components/DisplaayMark'
 import { TrialBadge, TrialsBadge, ValidTokenBadge } from '@/components/Badges'
-import { SettingsRow, SettingsSection, settingsSelectClass } from '@/components/SettingsRow'
+import {
+  SettingsRow,
+  SettingsSection,
+  SettingsSegmented,
+  SettingsSwitch,
+  settingsDangerButtonClass,
+  settingsFieldClass,
+  settingsPrimaryButtonClass,
+  settingsSelectClass,
+  settingsSoftButtonClass,
+} from '@/components/SettingsRow'
 import { Button } from '@/components/ui/button'
 import { Input, PasswordInput } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -46,12 +56,24 @@ function SyncToggle({
   disabled,
   ariaLabel,
   onChange,
+  flat = false,
 }: {
   enabled: boolean
   disabled: boolean
   ariaLabel: string
   onChange: (enabled: boolean) => void
+  flat?: boolean
 }) {
+  if (flat) {
+    return (
+      <SettingsSwitch
+        checked={enabled}
+        disabled={disabled}
+        label={ariaLabel}
+        onChange={onChange}
+      />
+    )
+  }
   return (
     <div
       role="radiogroup"
@@ -96,14 +118,27 @@ function FormatToggle({
   disabled,
   ariaLabel,
   onChange,
+  flat = false,
 }: {
   formats: RetailFontFormat[]
   selected: RetailFontFormat
   disabled: boolean
   ariaLabel: string
   onChange: (format: RetailFontFormat) => void
+  flat?: boolean
 }) {
   if (formats.length < 2) return null
+  if (flat) {
+    return (
+      <SettingsSegmented
+        label={ariaLabel}
+        value={selected}
+        disabled={disabled}
+        options={formats.map((format) => ({ id: format, label: format.toUpperCase() }))}
+        onChange={onChange}
+      />
+    )
+  }
   return (
     <div
       role="radiogroup"
@@ -256,6 +291,7 @@ function RetailFontList({
   onFormat,
   onSyncScope,
   onSetAll,
+  flat = false,
 }: {
   fonts: RetailSyncFont[]
   disabled: boolean
@@ -265,6 +301,7 @@ function RetailFontList({
   onFormat: (familyName: string, format: RetailFontFormat) => void
   onSyncScope: (scope: RetailSyncScope) => void
   onSetAll: (enabled: boolean, familyNames: string[]) => void
+  flat?: boolean
 }) {
   const [showStatic, setShowStatic] = useState(true)
   const [showVariable, setShowVariable] = useState(true)
@@ -307,8 +344,8 @@ function RetailFontList({
   }, [filterOpen])
 
   return (
-    <div className="rounded-lg border bg-muted/30">
-      <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
+    <div className={flat ? undefined : 'rounded-lg border bg-muted/30'}>
+      <div className={cn('flex items-center justify-between gap-2', flat ? 'py-2' : 'border-b px-3 py-2')}>
         <p className="text-[13px] leading-5 text-muted-foreground">
           {narrowed
             ? visibleSynced === visible.length
@@ -335,7 +372,10 @@ function RetailFontList({
               placeholder="Search"
               aria-label="Search families"
               autoFocus
-              className="h-7 w-36 shrink-0 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
+              className={cn(
+                'h-7 w-36 shrink-0 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none',
+                flat && settingsFieldClass,
+              )}
             />
           ) : null}
           <Button
@@ -443,12 +483,14 @@ function RetailFontList({
                       selected={font.selectedFormat}
                       disabled={disabled}
                       ariaLabel={`Format for ${font.familyName}`}
+                      flat={flat}
                       onChange={(format) => onFormat(font.familyName, format)}
                     />
                     <SyncToggle
                       enabled={font.enabled}
                       disabled={disabled}
                       ariaLabel={`Sync ${font.familyName}`}
+                      flat={flat}
                       onChange={(next) => onToggle(font.familyName, next)}
                     />
                   </div>
@@ -501,6 +543,7 @@ export function RetailPane({
   deferInstall = false,
   defaultAdvanced = false,
   onSettle,
+  section = 'all',
 }: {
   status: RetailSyncStatus | null
   /** Retail families with fonts installed or deactivated on this Mac. */
@@ -518,6 +561,8 @@ export function RetailPane({
   defaultAdvanced?: boolean
   /** Onboarding awaits this before Continue, close, or finish. */
   onSettle?: (settle: () => Promise<void>) => void
+  /** Settings splits the collection across Displaay, Catalog, and Access. `all` is the onboarding pane. */
+  section?: 'all' | 'displaay' | 'catalog' | 'access'
 }) {
   const urlId = useId()
   const tokenId = useId()
@@ -694,6 +739,389 @@ export function RetailPane({
       return
     }
     setEulaOpen(true)
+  }
+
+  const toggleSync = (next: boolean) => {
+    if (!next) {
+      if (onRequestDisable) onRequestDisable()
+      else setDisableOpen(true)
+      return
+    }
+    requestTurnSyncOn()
+  }
+
+  const familyList = (flat: boolean) =>
+    showFontLoader ? (
+      <div
+        role="status"
+        aria-live="polite"
+        className={cn(
+          'flex items-center gap-2 px-3 py-6 text-[13px] leading-5 text-muted-foreground',
+          flat ? undefined : 'rounded-lg border bg-muted/30',
+        )}
+      >
+        <Loader2 className="size-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden />
+        Loading fonts…
+      </div>
+    ) : (
+      <RetailFontList
+        fonts={fonts}
+        disabled={selectionDisabled}
+        flat={flat}
+        trial={Boolean(deferInstall && status?.mode === 'trial')}
+        onToggle={(familyName, nextEnabled) => {
+          if (!manifestReady) return
+          void configureSelection({
+            disabledGlyphsFiles: nextDisabledRetailFamilyNames(fonts, [familyName], nextEnabled),
+          }).then((result) => {
+            if (result && nextEnabled) startSync()
+          })
+        }}
+        onFormat={(familyName, format) => {
+          if (!manifestReady) return
+          void configureSelection({
+            familyFormats: nextFamilyFormats(fonts, familyName, format),
+          })
+        }}
+        onSyncScope={(scope) => {
+          if (!manifestReady) return
+          const selected = retailFamilyNamesForSyncScope(fonts, scope)
+          if (selected.length === 0) return
+          void configureSelection({
+            disabledGlyphsFiles: nextDisabledRetailFamilyNamesForScope(fonts, scope),
+          }).then((result) => {
+            if (result) startSync()
+          })
+        }}
+        onSetAll={(syncEnabled, familyNames) => {
+          if (!manifestReady) return
+          if (!syncEnabled && retailFamiliesOffNeedsChoice(fonts, familyNames, status, familiesOnMac)) {
+            setTurningOff(familyNames)
+            return
+          }
+          void configureSelection({
+            disabledGlyphsFiles: nextDisabledRetailFamilyNames(fonts, familyNames, syncEnabled),
+          }).then((result) => {
+            if (result && syncEnabled) startSync()
+          })
+        }}
+      />
+    )
+
+  const retailDialogs = (
+    <>
+      <RetailFamiliesOffDialog
+        open={turningOff !== null}
+        syncing={retailSyncInProgress(status)}
+        installed={retailFamiliesOffInstalled(fonts, turningOff ?? [], familiesOnMac)}
+        onDismiss={() => setTurningOff(null)}
+        onChoose={(disableAction) => {
+          const names = turningOff ?? []
+          setTurningOff(null)
+          void configureSelection({
+            disabledGlyphsFiles: nextDisabledRetailFamilyNames(fonts, names, false),
+            disableAction,
+          })
+        }}
+      />
+      {onRequestDisable ? null : (
+        <RetailDisableDialog
+          open={disableOpen}
+          busy={disabled}
+          onDismiss={() => setDisableOpen(false)}
+          onChoose={turnSyncOff}
+        />
+      )}
+      <RetailEulaDialog
+        open={eulaOpen}
+        busy={disabled}
+        onDismiss={() => setEulaOpen(false)}
+        onAccept={() => turnSyncOn(true)}
+      />
+    </>
+  )
+
+  if (section !== 'all') {
+    const syncOffNote =
+      section === 'catalog'
+        ? 'Turn sync on in Displaay to choose which families to download.'
+        : 'Turn sync on in Displaay to edit the worker address and token.'
+    return (
+      <>
+        {section === 'displaay' ? (
+          <SettingsSection>
+            <SettingsRow
+              label={
+                <span className="inline-flex items-center gap-1.5">
+                  Sync
+                  {status != null && retailHeadingShowsTrials(status) ? <TrialsBadge /> : null}
+                </span>
+              }
+              description={
+                deferInstall
+                  ? 'Load the Displaay retail list and choose which families to install. They install after you finish setup.'
+                  : 'Load the Displaay retail list. New families stay off the computer until you Sync or turn a family on.'
+              }
+            >
+              <SyncToggle enabled={enabled} disabled={disabled} ariaLabel="Displaay retail sync" flat onChange={toggleSync} />
+            </SettingsRow>
+            {enabled ? (
+              <>
+                {deferInstall ? null : (
+                  <SettingsRow
+                    label="Check automatically"
+                    htmlFor={autoCheckId}
+                    description="How often to look for newer retail fonts. Checking never runs at startup."
+                  >
+                    <select
+                      id={autoCheckId}
+                      className={settingsSelectClass}
+                      value={status?.autoCheckMinutes ?? DEFAULT_RETAIL_AUTOCHECK_MINUTES}
+                      disabled={disabled}
+                      onChange={(event) =>
+                        void run(() => api.retail.configure({ autoCheckMinutes: Number(event.target.value) }))
+                      }
+                    >
+                      {RETAIL_AUTOCHECK_CHOICES.map((choice) => (
+                        <option key={choice.minutes} value={choice.minutes}>
+                          {choice.label}
+                        </option>
+                      ))}
+                    </select>
+                  </SettingsRow>
+                )}
+                <SettingsRow
+                  label="Automatically install updates"
+                  htmlFor={autoInstallId}
+                  description="When a check finds an update to a family you already install, download it. Turn this off to leave the update listed until you Sync."
+                >
+                  <SettingsSwitch
+                    id={autoInstallId}
+                    label="Automatically install updates"
+                    checked={status?.autoInstallUpdates !== false}
+                    disabled={disabled}
+                    onChange={(checked) => void run(() => api.retail.configure({ autoInstallUpdates: checked }))}
+                  />
+                </SettingsRow>
+                <SettingsRow
+                  label={showFontLoader ? 'Checking…' : status ? retailDriftSummary(status) : 'Not checked yet.'}
+                  description={
+                    deferInstall && !showFontLoader
+                      ? 'Choices are saved now. Selected families install when you finish setup.'
+                      : showFontLoader
+                        ? 'Loading the collection…'
+                        : status?.checkedAt
+                          ? `Last checked ${new Date(status.checkedAt).toLocaleString()}.`
+                          : status?.enabled
+                            ? 'Check to load the collection and choose which families to sync.'
+                            : 'Turn sync on to load the font list. Nothing is downloaded until you Sync or turn a family on.'
+                  }
+                  extra={
+                    blocked.length > 0 || (status?.skipped.length ?? 0) > 0 ? (
+                      <div className="space-y-1 text-[12px] leading-[1.45]">
+                        {blocked.length > 0 ? (
+                          <p className="text-[#71717A] dark:text-[#a1a1aa]">
+                            {blocked.length === 1 ? '1 file needs attention' : `${blocked.length} files need attention`}
+                            {': '}
+                            {blocked
+                              .slice(0, 3)
+                              .map((item) => item.note ?? item.relativePath)
+                              .join(' ')}
+                          </p>
+                        ) : null}
+                        {status && status.skipped.length > 0 ? (
+                          <p className="text-[#71717A] dark:text-[#a1a1aa]">
+                            {status.skipped.length === 1
+                              ? '1 family not available'
+                              : `${status.skipped.length} families not available`}
+                            {' · '}
+                            {status.skipped
+                              .slice(0, 4)
+                              .map((skip) => `${skipName(skip)} ${skipLabel(skip.reason)}`)
+                              .join(' · ')}
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : null
+                  }
+                >
+                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className={cn(settingsSoftButtonClass, 'gap-1.5')}
+                      disabled={disabled || checking || !status?.enabled}
+                      onClick={() => {
+                        setChecking(true)
+                        void run(async () => {
+                          try {
+                            return await listCheck(true)
+                          } finally {
+                            setChecking(false)
+                          }
+                        })
+                      }}
+                    >
+                      {checking ? (
+                        <>
+                          <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
+                          Checking
+                        </>
+                      ) : (
+                        'Check'
+                      )}
+                    </Button>
+                    {deferInstall ? null : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        className={settingsPrimaryButtonClass}
+                        disabled={disabled || !status?.enabled || !status?.pending}
+                        onClick={() => {
+                          if (onSync) {
+                            onSync()
+                            return
+                          }
+                          void run(() => api.retail.sync())
+                        }}
+                      >
+                        {status?.pending ? `Sync ${status.pending}` : 'Sync'}
+                      </Button>
+                    )}
+                  </div>
+                </SettingsRow>
+              </>
+            ) : null}
+          </SettingsSection>
+        ) : null}
+        {section === 'catalog' ? (
+          enabled ? (
+            fonts.length > 0 || showFontLoader ? (
+              <div>
+                <p className="py-3 text-[12px] leading-[1.45] text-[#A1A1AA] dark:text-[#71717A]">
+                  {showFontLoader
+                    ? 'Loading the collection…'
+                    : deferInstall
+                      ? 'On shows that family in the library and installs it after setup. Off leaves it out. When a family has both otf and ttf, only the selected format is installed.'
+                      : 'Turn a family on to download it, or Sync. When a family has both otf and ttf, only the selected format is downloaded.'}
+                </p>
+                {familyList(true)}
+              </div>
+            ) : (
+              <SettingsRow
+                label="Fonts"
+                description="Check in Displaay to load the collection and choose which families to sync."
+              />
+            )
+          ) : (
+            <SettingsRow label="Fonts" description={syncOffNote} />
+          )
+        ) : null}
+        {section === 'access' ? (
+          enabled ? (
+            <SettingsSection>
+              <SettingsRow
+                label="Worker address"
+                htmlFor={urlId}
+                description="The Displaay worker that serves the collection."
+              >
+                <Input
+                  id={urlId}
+                  className={cn(settingsFieldClass, 'w-[min(18rem,100%)] font-mono text-[11.5px]')}
+                  value={workerBaseUrl}
+                  disabled={disabled}
+                  placeholder="https://w.displaay.net"
+                  onChange={(event) => setEditedUrl(event.target.value)}
+                  onBlur={() => {
+                    if (workerBaseUrl && workerBaseUrl !== status?.workerBaseUrl) {
+                      void run(async () => {
+                        const result = await api.retail.configure({ workerBaseUrl })
+                        setEditedUrl(null)
+                        return result
+                      })
+                    }
+                  }}
+                />
+              </SettingsRow>
+              <SettingsRow
+                label={
+                  <span className="inline-flex items-center gap-1.5">
+                    Worker token
+                    {status?.mode === 'trial' ? <TrialBadge /> : null}
+                    {status != null && savedRetailTokenIsValid(status) ? <ValidTokenBadge /> : null}
+                  </span>
+                }
+                htmlFor={tokenId}
+                description={
+                  status?.hasToken
+                    ? status.mode === 'trial'
+                      ? 'Your token only unlocks the trial fonts. Replace it with one that has retail access for the full files.'
+                      : 'Your token is saved. Remove goes back to the trial fonts and replaces the installed full files with the trials right away.'
+                    : 'Using the built-in trial access: you get the Displaay trial fonts. Save a token with retail access to replace the trials with the full files.'
+                }
+              >
+                <div className="flex max-w-[min(100%,22rem)] flex-wrap items-center justify-end gap-2.5">
+                  <PasswordInput
+                    id={tokenId}
+                    className="w-44"
+                    inputClassName={cn(settingsFieldClass, 'font-mono text-[11.5px]')}
+                    value={token}
+                    disabled={disabled}
+                    placeholder={status?.hasToken ? '••••••••' : 'Retail token'}
+                    onChange={(event) => setToken(event.target.value)}
+                    onReveal={
+                      status?.hasToken
+                        ? async () => {
+                            if (token) return
+                            try {
+                              const result = await api.retail.token()
+                              setToken(result.token)
+                            } catch (caught) {
+                              setError(caught instanceof Error ? caught.message : 'Could not read the worker token.')
+                            }
+                          }
+                        : undefined
+                    }
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className={settingsSoftButtonClass}
+                    disabled={disabled || !token}
+                    onClick={() => saveToken(token)}
+                  >
+                    Save
+                  </Button>
+                  {status?.hasToken ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className={settingsDangerButtonClass}
+                      disabled={disabled}
+                      title="Go back to the trial fonts. Installed full files are replaced with the trials."
+                      onClick={() => saveToken('')}
+                    >
+                      Remove
+                    </Button>
+                  ) : null}
+                </div>
+              </SettingsRow>
+            </SettingsSection>
+          ) : (
+            <SettingsRow label="Worker address" description={syncOffNote} />
+          )
+        ) : null}
+        {lastError ? (
+          <p className="py-3 text-[13px] leading-5 text-destructive" role="alert">
+            {lastError}
+          </p>
+        ) : null}
+        {retailDialogs}
+      </>
+    )
   }
 
   return (

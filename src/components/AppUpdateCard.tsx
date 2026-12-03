@@ -1,5 +1,6 @@
 import { Download, ExternalLink } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { settingsPrimaryButtonClass, settingsSoftButtonClass } from '@/components/SettingsRow'
 import {
   APP_UPDATE_GITHUB_RELEASES_URL,
   PARKED_AUTO_INSTALL_NOTICE,
@@ -26,31 +27,35 @@ export function AppUpdateCard({
   const releaseUrl = status ? appUpdateReleaseUrl(status) : APP_UPDATE_GITHUB_RELEASES_URL
   const downloadUrl = status ? appUpdateDownloadUrl(status) : null
   const asset = status?.preferredAsset
+  const running = appUpdateRunningLine(status)
+  const versionLabel = updateAvailable
+    ? `Cuttler ${status?.latestVersion} is available`
+    : status?.currentVersion
+      ? `Cuttler ${status.currentVersion}`
+      : 'Cuttler is up to date'
+  const detail = updateAvailable
+    ? `${running} ${PARKED_AUTO_INSTALL_NOTICE}`
+    : status?.currentVersion
+      ? `Cuttler is up to date. ${running}`
+      : running
 
   return (
-    <div
-      className={
-        compact
-          ? 'rounded-lg border px-3 py-2'
-          : 'rounded-lg border bg-muted/30 px-3 py-3'
-      }
-      data-app-update={updateAvailable ? 'available' : 'current'}
-    >
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <div data-app-update={updateAvailable ? 'available' : 'current'} className={compact ? 'py-2' : 'py-[15px]'}>
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div className="min-w-0">
-          <div className="text-sm font-medium">
-            {updateAvailable
-              ? `Cuttler ${status?.latestVersion} is available`
-              : 'Cuttler is up to date'}
-          </div>
-          <p className="mt-0.5 text-[13px] leading-5 text-muted-foreground">
-            {appUpdateRunningLine(status)}
-            {updateAvailable ? ` ${PARKED_AUTO_INSTALL_NOTICE}` : ''}
-          </p>
+          <div className="text-[13.5px] leading-5 text-[#18181B] dark:text-[#fafafa]">{versionLabel}</div>
+          <p className="mt-[3px] text-[12px] leading-[1.45] text-[#A1A1AA] dark:text-[#71717A]">{detail}</p>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5">
           {onCheck ? (
-            <Button type="button" size="sm" variant="outline" disabled={checking} onClick={onCheck}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={checking}
+              className={settingsSoftButtonClass}
+              onClick={onCheck}
+            >
               {checking ? 'Checking…' : 'Check for updates'}
             </Button>
           ) : null}
@@ -58,6 +63,7 @@ export function AppUpdateCard({
             <Button
               type="button"
               size="sm"
+              className={settingsPrimaryButtonClass}
               onClick={() => void openAppUpdateUrl(downloadUrl)}
             >
               <Download />
@@ -68,6 +74,7 @@ export function AppUpdateCard({
             type="button"
             size="sm"
             variant="outline"
+            className={settingsSoftButtonClass}
             onClick={() => void openAppUpdateUrl(releaseUrl)}
           >
             <ExternalLink />
@@ -76,12 +83,12 @@ export function AppUpdateCard({
         </div>
       </div>
       {updateAvailable && status?.releaseNotes ? (
-        <pre className="mt-3 max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-background px-3 py-2 text-xs leading-5">
+        <pre className="mt-3 max-h-40 overflow-auto whitespace-pre-wrap rounded-[7px] bg-[#F4F4F5] px-3 py-2 text-xs leading-5 text-[#18181B] dark:bg-[#27272a] dark:text-[#fafafa]">
           {status.releaseNotes}
         </pre>
       ) : null}
       {updateAvailable && asset ? (
-        <p className="mt-2 text-xs text-muted-foreground">
+        <p className="mt-2 text-xs text-[#A1A1AA] dark:text-[#71717A]">
           {asset.name}
           {typeof asset.size === 'number' ? ` · ${formatBytes(asset.size)}` : ''}
         </p>
