@@ -5,7 +5,10 @@ import type { CatalogEntry, FamilyGroup, SystemFace, ViewLayout } from './types'
 import type { RetailSyncView } from '../../shared/retail.ts'
 
 export const LIBRARY_GRID_GAP_REM = 1.25
-export const LIBRARY_LIST_GAP_REM = 0.5
+/** List and text rows sit flush; a 1px hairline inside each row is the separator. */
+export const LIBRARY_LIST_GAP_REM = 0
+export const LIBRARY_LIST_ROW_MIN_PX = 56
+export const LIBRARY_ROW_DIVIDER_PX = 1
 export const LIBRARY_OVERSCAN_ROWS = 3
 
 export function gridCardMinWidthRem(previewSize: number): number {
@@ -158,12 +161,21 @@ export function retainMeasuredCardHeights(
   return next
 }
 
+/** Vertical padding of a text band, about 22px at the default 4.25rem preview size. */
+export function libraryTextBandPadRem(previewSize: number): number {
+  return Math.min(1.75, Math.max(0.875, previewSize * 0.32))
+}
+
+export function libraryTextBandPadPx(previewSize: number, rootFontSize: number): number {
+  return Math.round(libraryTextBandPadRem(previewSize) * rootFontSize)
+}
+
 export function libraryListRowHeightPx(rootFontSize: number, extraLines = 0): number {
-  // Collapsed estimate only. Expanded InstanceList rows are measured via itemHeights.
-  const padY = 0.625 * 2 * rootFontSize
-  const preview = 2.75 * rootFontSize
-  const text = (1.25 + extraLines * 1.225) * rootFontSize
-  return Math.ceil(Math.max(preview, text) + padY + 2)
+  // Collapsed estimate only. Expanded style rows are measured via itemHeights.
+  // 14px name + 12px metadata fit inside the 56px row; extra lines hang below it.
+  void rootFontSize
+  const extra = Math.max(0, extraLines) * 18
+  return LIBRARY_LIST_ROW_MIN_PX + extra + LIBRARY_ROW_DIVIDER_PX
 }
 
 export function libraryTextRowHeightPx(
@@ -172,11 +184,10 @@ export function libraryTextRowHeightPx(
   extraLines = 0,
   sampleLines = 1,
 ): number {
-  const headerPad = 0.625 * 2 * rootFontSize
-  const headerText = (1.25 + extraLines * 1.225) * rootFontSize
-  const samplePad = 0.75 * 2 * rootFontSize
+  const pad = libraryTextBandPadPx(previewSize, rootFontSize) * 2
+  const header = 16 + Math.max(0, extraLines) * 18
   const sample = Math.max(1, sampleLines) * previewSize * 1.2 * rootFontSize
-  return Math.ceil(headerPad + headerText + samplePad + sample + 3)
+  return Math.ceil(LIBRARY_ROW_DIVIDER_PX + pad + 8 + header + sample)
 }
 
 export function libraryRowHeightPx(

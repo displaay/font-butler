@@ -1,8 +1,7 @@
 import { memo, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react'
-import { Check, ChevronDown, FolderMinus, FolderOpen, Plus, SquareSplitHorizontal } from 'lucide-react'
+import { Check, FolderMinus, FolderOpen, Plus, SquareSplitHorizontal } from 'lucide-react'
 import { AaPreview, CyclingAaPreview, PreviewRetryBoundary } from '@/components/AaPreview'
-import { DuplicateCopyBadges, GridDetailAlert, GridFormatText, GridLocationIcons, GridStatusMark, NameWithFormatTags, RetailBadge, SourceBadge, StateBadges, DestinationIcons, TrialBadge } from '@/components/Badges'
-import { Badge } from '@/components/ui/badge'
+import { DuplicateCopyBadges, GridDetailAlert, GridFormatText, GridLocationIcons, GridStatusMark, RetailBadge, RowStatusDot, TrialBadge, type RowStatus } from '@/components/Badges'
 import { CatalogMenuItems } from '@/components/BatchActions'
 import { DisplaayMark } from '@/components/DisplaayMark'
 import { CatalogCardActions } from '@/components/FontCardActions'
@@ -20,6 +19,8 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
 import { FamilyRatingBadge } from '@/components/FamilyDetails'
+import { RowActionCluster, RowExpandButton, RowIndicators } from '@/components/LibraryBand'
+import { libraryTextBandPadRem } from '@/lib/libraryWindow'
 import { FamilyTagDots, FamilyTagMenuItems } from '@/components/FamilyTags'
 import { familyCardPlan, type CatalogBatchPlan } from '@/lib/batch'
 import type { FamilyTag, FamilyTagAssignment } from '../../shared/family-tags.ts'
@@ -372,17 +373,6 @@ export const LibraryCard = memo(function LibraryCard({
   if (mixedSummary) {
     gridAlerts.push({ text: mixedSummary, tone: 'muted', title: mixedSummary })
   }
-  const locationBadges =
-    showDestIcons || showSourceIcon || showRetailIcon ? (
-      <>
-        {showDestIcons ? (
-          <DestinationIcons macos={dest.macos} adobe={dest.adobe} overlay />
-        ) : null}
-        {showRetailIcon ? <RetailBadge className="shrink-0" /> : null}
-        {showRetailIcon && retail?.mode === 'trial' ? <TrialBadge /> : null}
-        {showSourceIcon ? <SourceBadge className="shrink-0" /> : null}
-      </>
-    ) : null
   const addedLabel = showAddedAt ? formatAddedAt(group.addedAt) : ''
   const countLabel = showInstanceCounts
     ? `${group.instanceCount} ${group.instanceCount === 1 ? 'instance' : 'instances'}${
@@ -390,128 +380,170 @@ export const LibraryCard = memo(function LibraryCard({
       }`
     : ''
   const subtitle = [countLabel, addedLabel ? `Added ${addedLabel}` : ''].filter(Boolean).join(' · ')
-  const identity = (
+  const rowLayout = layout === 'list' || layout === 'text'
+  const rowHot = selected || actionsVisible
+  const rowStatus: RowStatus = previewOnly || notInstalled ? 'idle' : deactivated ? 'deactivated' : 'installed'
+  const rowMuted = gridMuted
+  const rowNameClass = cn(
+    'min-w-0 truncate font-medium',
+    layout === 'text' ? 'text-[12px] leading-[1.3]' : 'text-[14px] leading-[1.25]',
+    rowMuted
+      ? 'text-[var(--row-ink-muted)]'
+      : layout === 'text'
+        ? 'text-[var(--row-meta)]'
+        : 'text-[var(--row-ink)]',
+  )
+  const rowAlerts = gridAlerts.filter((alert) => alert.text !== 'Update available')
+  const showUpdate = gridAlerts.some((alert) => alert.text === 'Update available')
+  const formats = uniqueEntryFormats(group.entries)
+  const textPad = `${libraryTextBandPadRem(previewSize)}rem`
+  const instanceActions = {
+    entries: group.entries,
+    busy,
+    uninstallOnly,
+    onInstall: onInstallInstance,
+    onActivate: onActivateInstance,
+    onActivateUntilQuit: onActivateUntilQuitInstance,
+    onDeactivate: onDeactivateInstance,
+    onUninstall: onUninstallInstance,
+    onInstallToAdobe: onInstallInstanceToAdobe,
+    onUninstallFromAdobe: onUninstallInstanceFromAdobe,
+    adobeAvailable,
+    onFormatSwap: onSwapInstanceFormat,
+    onOpen: (entryId: string) => {
+      onEnsureSelected()
+      onSelectEntry(entryId)
+    },
+    onTurnRetailSyncOff: onTurnInstanceRetailSyncOff,
+    onRevealInstalled: onRevealInstance
+      ? (entryId: string) => onRevealInstance(entryId, 'installed')
+      : undefined,
+    onRevealSource: onRevealInstance
+      ? (entryId: string) => onRevealInstance(entryId, 'source')
+      : undefined,
+  }
+  const rowMeta = (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 text-[12px] leading-[1.3] text-[var(--row-meta)]">
+      {countLabel ? <span className="truncate">{countLabel}</span> : null}
+      <GridFormatText
+        isVariable={group.isVariable}
+        formats={formats}
+        occupying={mixedFormats}
+        hideFormats={hideFormats}
+      />
+      {addedLabel ? <span className="truncate">Added {addedLabel}</span> : null}
+    </div>
+  )
+  const rowDetails = (
     <>
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <NameWithFormatTags
-          name={group.familyName}
-          isVariable={group.isVariable}
-          formats={uniqueEntryFormats(group.entries)}
-          occupying={mixedFormats}
-          selected={selected}
-          hideFormats={hideFormats}
-        />
-        <FamilyTagDots definitions={tagDefinitions ?? []} appliedIds={appliedTagIds ?? []} />
-        <FamilyRatingBadge rating={familyRating} />
-        {(layout === 'list' || layout === 'text') && mixedWarning ? (
-          <Badge
-            tone="accent"
-            className="max-w-full truncate"
-            title="OpenType and TrueType copies of this family are installed. Uninstall one format."
-          >
-            {mixedWarning}
-          </Badge>
-        ) : null}
-        <StateBadges
-          entry={badgeEntry}
-          hideInstalled
-          hideNotInstalled={layout === 'grid'}
-          hideDeactivated={layout === 'grid'}
-        />
-        <DuplicateCopyBadges entries={group.entries} />
-        {mixedSummary ? (
-          <Badge tone="muted" title={mixedSummary}>
-            {mixedSummary}
-          </Badge>
-        ) : null}
-      </div>
-      {subtitle ? <div className="mt-0.5 text-xs text-muted-foreground">{subtitle}</div> : null}
-      {showSourcePath && (
-        <div className="mt-1 space-y-0.5">
-          {group.entries.map((item) => (
+      {rowAlerts.map((alert) => (
+        <GridDetailAlert key={alert.text} tone={alert.tone} title={alert.title}>
+          {alert.text}
+        </GridDetailAlert>
+      ))}
+      <DuplicateCopyBadges entries={group.entries} appearance="alert" />
+      {showSourcePath
+        ? group.entries.map((item) => (
             <div
               key={item.id}
-              className={cn(
-                'truncate font-mono text-[11px] text-muted-foreground/90',
-                (item.status === 'deactivated' || item.status === 'uninstalled') && 'opacity-60',
-              )}
+              className="truncate font-mono text-[11px] leading-[1.3] text-[var(--tile-path)]"
               title={item.sourcePath}
             >
               {item.sourcePath}
             </div>
-          ))}
-        </div>
-      )}
+          ))
+        : null}
     </>
   )
+  const rowIndicators = (
+    <RowIndicators
+      update={showUpdate}
+      source={showSourceIcon}
+      macos={showDestIcons && dest.macos}
+      adobe={showDestIcons && dest.adobe}
+    />
+  )
+  function toggleExpanded(event: MouseEvent) {
+    event.stopPropagation()
+    setExpanded((value) => !value)
+  }
+  const rowActions = !batch && !uninstallOnly ? (
+    <CatalogCardActions
+      plan={plan}
+      previewOnly={previewOnly}
+      missingSource={missingSource}
+      busy={busy}
+      visible
+      appearance="row"
+      onInstall={onInstall}
+      onReinstall={onReinstall}
+      onDeactivate={onDeactivate}
+      onUninstall={onUninstall}
+      onUninstallFormat={onUninstallFormat}
+      formatUninstalls={mixedFormats}
+      onActivate={onActivate}
+      onActivateUntilQuit={onActivateUntilQuit}
+      onSwitch={onSwitch}
+      formatSwap={swap}
+      onFormatSwap={onFormatSwap}
+      onForget={onForget}
+    />
+  ) : null
 
   return (
+    <div
+      data-family-key={group.familyName}
+      data-library-band={rowLayout ? '' : undefined}
+      data-row-hot={rowLayout ? (rowHot ? 'true' : 'false') : undefined}
+      draggable={!uninstallOnly}
+      onDragStart={startFontDrag}
+      onDragEnd={onFontDragEnd}
+      className={cn('group relative', layout === 'grid' ? 'min-w-0' : 'library-band')}
+      {...cardChrome}
+    >
+      {rowLayout ? <div data-row-divider="" className="library-row-divider" /> : null}
     <ContextMenu
       onOpenChange={(open) => {
         if (open) skipClickAfterContextMenu()
         onContextMenuOpenChange(open)
       }}
     >
-      <div
-        data-family-key={group.familyName}
-        draggable={!uninstallOnly}
-        onDragStart={startFontDrag}
-        onDragEnd={onFontDragEnd}
-        className={cn(
-          'group relative',
-          layout === 'grid'
-            ? 'min-w-0'
-            : cn(
-                'overflow-clip rounded-lg border transition-colors',
-                selected ? '!border-foreground/20 bg-muted/60' : 'border-border/80 hover:bg-muted/40',
-                muted && '[&>:not([data-no-marquee])]:opacity-50',
-              ),
-        )}
-        {...cardChrome}
-      >
         {layout === 'text' ? (
-          <>
-            <div className="flex items-stretch border-b border-border/80">
+          <div
+            className={cn(
+              'flex flex-col gap-2 rounded-[10px] px-3',
+              selected ? 'bg-[var(--row-selected)]' : 'hover:bg-[var(--row-hover)] focus-within:bg-[var(--row-hover)]',
+            )}
+            style={{ paddingTop: textPad, paddingBottom: textPad }}
+          >
+            <div className="flex items-center gap-2">
               <ContextMenuTrigger asChild>
                 <button
                   type="button"
+                  data-row-menu-trigger=""
                   onClick={handleCardClick}
                   onContextMenu={skipClickAfterContextMenu}
                   onDoubleClick={onInspect}
-                  className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left"
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-1"
                 >
-                  <div className="min-w-0 flex-1">{identity}</div>
-                  {locationBadges ? (
-                    <span
-                      className={cn(
-                        'ml-auto flex shrink-0 items-center gap-1',
-                        !batch && (selected || actionsVisible) && 'invisible',
-                      )}
-                    >
-                      {locationBadges}
-                    </span>
-                  ) : null}
+                  <RowStatusDot state={rowStatus} />
+                  <span className={rowNameClass} title={group.familyName}>
+                    {group.familyName}
+                  </span>
+                  {rowMeta}
+                  <FamilyTagDots definitions={tagDefinitions ?? []} appliedIds={appliedTagIds ?? []} />
+                  <FamilyRatingBadge rating={familyRating} compact />
+                  {showRetailIcon ? <RetailBadge className="shrink-0" /> : null}
+                  {showRetailIcon && retail?.mode === 'trial' ? <TrialBadge /> : null}
                 </button>
               </ContextMenuTrigger>
-              {showInstances && (
-                <button
-                  type="button"
-                  data-no-marquee=""
-                  aria-expanded={expanded}
-                  aria-label={expanded ? 'Hide instances' : 'Show instances'}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    setExpanded((value) => !value)
-                  }}
-                  className="flex w-10 shrink-0 items-center justify-center text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                >
-                  <ChevronDown
-                    className={cn('size-4 transition-transform', expanded && 'rotate-180')}
-                  />
-                </button>
-              )}
+              <RowActionCluster hot={rowHot} indicators={rowIndicators} actions={rowActions} />
+              {showInstances ? <RowExpandButton expanded={expanded} onClick={toggleExpanded} /> : null}
             </div>
-            <div className="min-w-0">
+            {(rowAlerts.length > 0 || showSourcePath) && (
+              <div className="flex min-w-0 flex-col gap-0.5 pl-5">{rowDetails}</div>
+            )}
+            <div className={cn('min-w-0', rowMuted ? 'text-[var(--row-ink-muted)]' : 'text-[var(--row-ink)]')}>
               <TextSampleField
                 label={group.familyName}
                 lang={sampleLanguage}
@@ -523,41 +555,20 @@ export const LibraryCard = memo(function LibraryCard({
                 size={previewSize}
                 value={sampleText}
                 onChange={(value) => onSampleTextChange?.(value)}
+                flush
               />
             </div>
             {expanded && showInstances && (
               <InstanceList
+                variant="family"
+                inset="text"
                 rows={instances}
                 selectedEntryId={selectedEntryId}
                 onSelectEntry={onSelectEntry}
-                instanceActions={{
-                  entries: group.entries,
-                  busy,
-                  uninstallOnly,
-                  onInstall: onInstallInstance,
-                  onActivate: onActivateInstance,
-                  onActivateUntilQuit: onActivateUntilQuitInstance,
-                  onDeactivate: onDeactivateInstance,
-                  onUninstall: onUninstallInstance,
-                  onInstallToAdobe: onInstallInstanceToAdobe,
-                  onUninstallFromAdobe: onUninstallInstanceFromAdobe,
-                  adobeAvailable,
-                  onFormatSwap: onSwapInstanceFormat,
-                  onOpen: (entryId) => {
-                    onEnsureSelected()
-                    onSelectEntry(entryId)
-                  },
-                  onTurnRetailSyncOff: onTurnInstanceRetailSyncOff,
-                  onRevealInstalled: onRevealInstance
-                    ? (entryId) => onRevealInstance(entryId, 'installed')
-                    : undefined,
-                  onRevealSource: onRevealInstance
-                    ? (entryId) => onRevealInstance(entryId, 'source')
-                    : undefined,
-                }}
+                instanceActions={instanceActions}
               />
             )}
-          </>
+          </div>
         ) : layout === 'grid' ? (
           <PreviewRetryBoundary>
             <ContextMenuTrigger asChild>
@@ -635,100 +646,77 @@ export const LibraryCard = memo(function LibraryCard({
             </ContextMenuTrigger>
           </PreviewRetryBoundary>
         ) : (
-          <>
-            <ContextMenuTrigger asChild>
-              <div className="flex items-stretch">
-                <PreviewRetryBoundary>
-                  <button
-                    type="button"
-                    onClick={handleCardClick}
-                    onContextMenu={skipClickAfterContextMenu}
-                    onDoubleClick={onInspect}
-                    className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left"
-                  >
-                    <AaPreview
-                      family={previewFamily}
-                      weight={lockedPreview?.weight ?? previewWeight}
-                      italic={lockedPreview?.italic ?? previewItalic}
-                      variation={lockedPreview?.variation}
-                      featureSettings={lockedPreview?.featureSettings}
-                      sample={previewSample}
-                      wait={entryHasPreviewFile(preview)}
-                    />
-                    <div className="min-w-0 flex-1">{identity}</div>
-                    {locationBadges ? (
-                      <span
-                        className={cn(
-                          'ml-auto flex shrink-0 items-center gap-1',
-                          !batch && (selected || actionsVisible) && 'invisible',
-                        )}
-                      >
-                        {locationBadges}
+          <div
+            className={cn(
+              'rounded-[8px]',
+              selected ? 'bg-[var(--row-selected)]' : 'hover:bg-[var(--row-hover)] focus-within:bg-[var(--row-hover)]',
+            )}
+          >
+            <div className="flex min-h-14 items-center gap-3.5 px-3">
+              <PreviewRetryBoundary>
+                <ContextMenuTrigger asChild>
+                <button
+                  type="button"
+                  data-row-menu-trigger=""
+                  onClick={handleCardClick}
+                  onContextMenu={skipClickAfterContextMenu}
+                  onDoubleClick={onInspect}
+                  className={cn(
+                    'flex min-w-0 flex-1 items-center gap-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-1',
+                    rowMuted ? 'text-[var(--row-ink-muted)]' : 'text-[var(--row-ink)]',
+                  )}
+                >
+                  <span className="inline-flex w-[7px] shrink-0 justify-center">
+                    <RowStatusDot state={rowStatus} />
+                  </span>
+                  <AaPreview
+                    chrome="bare"
+                    family={previewFamily}
+                    weight={lockedPreview?.weight ?? previewWeight}
+                    italic={lockedPreview?.italic ?? previewItalic}
+                    variation={lockedPreview?.variation}
+                    featureSettings={lockedPreview?.featureSettings}
+                    sample="Aa"
+                    wait={entryHasPreviewFile(preview)}
+                  />
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className={rowNameClass} title={group.familyName}>
+                        {group.familyName}
                       </span>
-                    ) : null}
-                  </button>
-                </PreviewRetryBoundary>
-                {showInstances && (
-                  <button
-                    type="button"
-                    data-no-marquee=""
-                    aria-expanded={expanded}
-                    aria-label={expanded ? 'Hide instances' : 'Show instances'}
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      setExpanded((value) => !value)
-                    }}
-                    className="flex w-10 shrink-0 items-center justify-center text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                  >
-                    <ChevronDown
-                      className={cn('size-4 transition-transform', expanded && 'rotate-180')}
-                    />
-                  </button>
-                )}
-              </div>
-            </ContextMenuTrigger>
+                      <FamilyTagDots definitions={tagDefinitions ?? []} appliedIds={appliedTagIds ?? []} />
+                      <FamilyRatingBadge rating={familyRating} />
+                      {showRetailIcon ? <RetailBadge className="shrink-0" /> : null}
+                      {showRetailIcon && retail?.mode === 'trial' ? <TrialBadge /> : null}
+                    </div>
+                    {rowMeta}
+                    {rowDetails}
+                  </div>
+                </button>
+                </ContextMenuTrigger>
+              </PreviewRetryBoundary>
+              <RowActionCluster hot={rowHot} indicators={rowIndicators} actions={rowActions} />
+              {showInstances ? <RowExpandButton expanded={expanded} onClick={toggleExpanded} /> : null}
+            </div>
             {expanded && showInstances && (
               <InstanceList
+                variant="family"
                 rows={instances}
                 selectedEntryId={selectedEntryId}
                 onSelectEntry={onSelectEntry}
-                instanceActions={{
-                  entries: group.entries,
-                  busy,
-                  uninstallOnly,
-                  onInstall: onInstallInstance,
-                  onActivate: onActivateInstance,
-                  onActivateUntilQuit: onActivateUntilQuitInstance,
-                  onDeactivate: onDeactivateInstance,
-                  onUninstall: onUninstallInstance,
-                  onInstallToAdobe: onInstallInstanceToAdobe,
-                  onUninstallFromAdobe: onUninstallInstanceFromAdobe,
-                  adobeAvailable,
-                  onFormatSwap: onSwapInstanceFormat,
-                  onOpen: (entryId) => {
-                    onEnsureSelected()
-                    onSelectEntry(entryId)
-                  },
-                  onTurnRetailSyncOff: onTurnInstanceRetailSyncOff,
-                  onRevealInstalled: onRevealInstance
-                    ? (entryId) => onRevealInstance(entryId, 'installed')
-                    : undefined,
-                  onRevealSource: onRevealInstance
-                    ? (entryId) => onRevealInstance(entryId, 'source')
-                    : undefined,
-                }}
+                instanceActions={instanceActions}
               />
             )}
-          </>
+          </div>
         )}
-        {!batch && !uninstallOnly && (
+        {layout === 'grid' && !batch && !uninstallOnly && (
           <CatalogCardActions
             plan={plan}
             previewOnly={previewOnly}
             missingSource={missingSource}
             busy={busy}
             visible={selected || actionsVisible}
-            appearance={layout === 'grid' ? 'soft' : 'chrome'}
+            appearance="soft"
             offset={showInstances}
             onInstall={onInstall}
             onReinstall={onReinstall}
@@ -744,7 +732,6 @@ export const LibraryCard = memo(function LibraryCard({
             onForget={onForget}
           />
         )}
-      </div>
       <ContextMenuContent className="rounded-[10px] shadow-[0_4px_12px_rgba(0,0,0,0.1)]">
         {uninstallOnly ? (
           <ContextMenuItem disabled={busy} onSelect={onUninstall}>
@@ -854,6 +841,7 @@ export const LibraryCard = memo(function LibraryCard({
         )}
       </ContextMenuContent>
     </ContextMenu>
+    </div>
   )
 }, (prev, next) => (
   prev.group === next.group &&

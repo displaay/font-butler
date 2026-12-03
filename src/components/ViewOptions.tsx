@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDownAZ, CalendarPlus, Ellipsis, LayoutGrid, List, Type } from 'lucide-react'
 import { SampleLanguageMenu } from '@/components/SampleLanguageMenu'
-import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import type { SortMode, ViewLayout } from '@/lib/types'
 import { gridCardMinWidthRem } from '@/lib/libraryWindow'
 import { cn, CONTROL_H } from '@/lib/utils'
+
+const segmentFocus =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--background)]'
 
 export const GRID_PREVIEW_SIZE_KEY = 'font-butler-grid-preview-size'
 export const GRID_PREVIEW_SIZE_MIN = 2
@@ -19,6 +21,17 @@ export function readStoredViewLayout(): ViewLayout {
   const stored = localStorage.getItem('font-butler-view-layout')
   if (stored === 'grid' || stored === 'list' || stored === 'text') return stored
   return 'list'
+}
+
+function segmentClass(active: boolean, iconOnly = false) {
+  return cn(
+    'inline-flex h-7 items-center justify-center gap-1.5 rounded-[6px] text-[13px]',
+    iconOnly ? 'w-7' : 'px-2',
+    segmentFocus,
+    active
+      ? 'bg-[var(--segment-pill)] font-medium text-[var(--segment-ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+      : 'text-[var(--segment-muted)]',
+  )
 }
 
 export function readGridPreviewSize(): number {
@@ -96,44 +109,38 @@ export function ViewOptions({
   return (
     <div className={cn('flex flex-wrap items-center justify-between gap-3', className)}>
       <div data-keep-selection="" className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-0.5 rounded-md border bg-background p-0.5">
-          <Button
+        <div className="flex items-center rounded-[8px] bg-[var(--segment-track)] p-[2px]">
+          <button
             type="button"
-            size="sm"
-            variant="ghost"
-            className={cn('h-7 w-7 px-0', layout === 'grid' && 'bg-muted')}
+            className={segmentClass(layout === 'grid', true)}
             onClick={() => onLayoutChange('grid')}
             aria-label="Grid view"
             aria-pressed={layout === 'grid'}
           >
-            <LayoutGrid className="size-3.5 text-muted-foreground" />
-          </Button>
-          <Button
+            <LayoutGrid className="size-3.5" />
+          </button>
+          <button
             type="button"
-            size="sm"
-            variant="ghost"
-            className={cn('h-7 w-7 px-0', layout === 'list' && 'bg-muted')}
+            className={segmentClass(layout === 'list', true)}
             onClick={() => onLayoutChange('list')}
             aria-label="List view"
             aria-pressed={layout === 'list'}
           >
-            <List className="size-3.5 text-muted-foreground" />
-          </Button>
-          <Button
+            <List className="size-3.5" />
+          </button>
+          <button
             type="button"
-            size="sm"
-            variant="ghost"
-            className={cn('h-7 w-7 px-0', layout === 'text' && 'bg-muted')}
+            className={segmentClass(layout === 'text', true)}
             onClick={() => onLayoutChange('text')}
             aria-label="Text view"
             aria-pressed={layout === 'text'}
           >
-            <Type className="size-3.5 text-muted-foreground" />
-          </Button>
+            <Type className="size-3.5" />
+          </button>
         </div>
         {(layout === 'grid' || layout === 'text') && (
-          <label className={cn('flex items-center gap-2 rounded-md border bg-background px-2.5', CONTROL_H)}>
-            <span className="select-none text-[10px] leading-none text-muted-foreground" aria-hidden>
+          <label className={cn('flex items-center gap-2 px-1', CONTROL_H)}>
+            <span className="select-none text-[10px] leading-none text-[var(--segment-muted)]" aria-hidden>
               A
             </span>
             <input
@@ -146,7 +153,7 @@ export function ViewOptions({
               aria-label="Preview size"
               className="preview-size-slider w-24"
             />
-            <span className="select-none text-sm leading-none text-muted-foreground" aria-hidden>
+            <span className="select-none text-sm leading-none text-[var(--segment-muted)]" aria-hidden>
               A
             </span>
           </label>
@@ -156,46 +163,45 @@ export function ViewOptions({
         )}
       </div>
       <div data-keep-selection="" className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-0.5 rounded-md border bg-background p-0.5">
-          <Button
+        <div className="flex items-center rounded-[8px] bg-[var(--segment-track)] p-[2px]">
+          <button
             type="button"
-            size="sm"
-            variant="ghost"
-            className={cn('h-7 gap-1.5', sortMode === 'name' && 'bg-muted font-medium')}
+            className={segmentClass(sortMode === 'name')}
             onClick={() => onSortModeChange('name')}
             aria-label="Sort alphabetically"
             aria-pressed={sortMode === 'name'}
           >
-            <ArrowDownAZ className="size-3.5 text-muted-foreground" />
+            <ArrowDownAZ className="size-3.5" />
             A–Z
-          </Button>
-          <Button
+          </button>
+          <button
             type="button"
-            size="sm"
-            variant="ghost"
-            className={cn('h-7 gap-1.5', sortMode === 'added' && 'bg-muted font-medium')}
+            className={segmentClass(sortMode === 'added')}
             onClick={() => onSortModeChange('added')}
             aria-label="Sort by date added"
             aria-pressed={sortMode === 'added'}
           >
-            <CalendarPlus className="size-3.5 text-muted-foreground" />
+            <CalendarPlus className="size-3.5" />
             Added
-          </Button>
+          </button>
         </div>
         {showMenu && (
           <div className="relative" ref={menuRef}>
-            <Button
+            <button
               type="button"
-              size="sm"
-              variant="ghost"
-              className={cn(CONTROL_H, 'w-8 px-0', menuOpen && 'bg-muted')}
+              className={cn(
+                CONTROL_H,
+                'inline-flex w-8 items-center justify-center rounded-[8px] text-[var(--segment-muted)] hover:bg-[var(--row-action)] hover:text-[var(--segment-ink)]',
+                segmentFocus,
+                menuOpen && 'bg-[var(--row-action)] text-[var(--segment-ink)]',
+              )}
               aria-label="More view options"
               aria-haspopup="menu"
               aria-expanded={menuOpen}
               onClick={() => setMenuOpen((value) => !value)}
             >
-              <Ellipsis className="size-3.5 text-muted-foreground" />
-            </Button>
+              <Ellipsis className="size-3.5" />
+            </button>
             {menuOpen && (
               <div
                 role="menu"

@@ -210,9 +210,26 @@ test('the language menu replaces the shared sample with that pangram', async () 
     }),
   )
   try {
-    assert.ok(host.querySelector('[aria-label="Preview size"]'))
-    assert.ok(host.querySelector('[aria-label="Text view"]'))
-    const opener = host.querySelector('[data-sample-language]')
+    const slider = host.querySelector('[aria-label="Preview size"]')
+    assert.ok(slider)
+    assert.equal(slider?.closest('label')?.className.includes('border'), false)
+    const textView = host.querySelector('[aria-label="Text view"]') as HTMLElement
+    assert.match(textView.className, /bg-\[var\(--segment-pill\)\]/)
+    assert.match(textView.className, /shadow-\[0_1px_2px_rgba\(0,0,0,0\.06\)\]/)
+    assert.match(textView.className, /focus-visible:ring-2/)
+    const track = textView.parentElement as HTMLElement
+    assert.match(track.className, /rounded-\[8px\]/)
+    assert.match(track.className, /bg-\[var\(--segment-track\)\]/)
+    assert.match(track.className, /p-\[2px\]/)
+    assert.equal(track.className.includes('border'), false)
+    const more = host.querySelector('[aria-label="More view options"]') as HTMLElement
+    assert.equal(more.className.includes('border'), false)
+    assert.match(more.className, /focus-visible:ring-2/)
+    const opener = host.querySelector('[data-sample-language]') as HTMLElement
+    assert.match(opener.className, /rounded-\[8px\]/)
+    assert.match(opener.className, /bg-\[var\(--segment-track\)\]/)
+    assert.equal(opener.className.includes('border'), false)
+    assert.equal(opener.querySelector('svg') != null, true)
     assert.ok(opener)
     await act(async () => {
       opener?.dispatchEvent(new view.MouseEvent('click', { bubbles: true }))

@@ -11,6 +11,9 @@ import {
   libraryGapPx,
   libraryGridColumns,
   libraryGridRowHeightPx,
+  libraryListRowHeightPx,
+  libraryTextBandPadPx,
+  libraryTextRowHeightPx,
   libraryGridRowHeights,
   libraryItemOffsets,
   libraryItemRect,
@@ -117,6 +120,17 @@ test('libraryWindowRange only covers visible rows plus overscan, not the full ca
   assert.ok(scrolled.start > 0)
   assert.ok(scrolled.end < 400)
   assert.ok(scrolled.end - scrolled.start < 80)
+})
+
+test('list and text row estimates match the flat row and specimen band', () => {
+  assert.equal(libraryGapPx('list', 16), 0)
+  assert.equal(libraryGapPx('text', 16), 0)
+  assert.equal(libraryListRowHeightPx(16, 0), 57)
+  assert.equal(libraryListRowHeightPx(13.5, 2), 56 + 36 + 1)
+  assert.equal(libraryTextBandPadPx(4.25, 16), 22)
+  assert.equal(libraryTextRowHeightPx(4.25, 16, 0, 1), Math.ceil(1 + 44 + 8 + 16 + 4.25 * 1.2 * 16))
+  assert.ok(libraryTextRowHeightPx(6.5, 16, 0, 2) > libraryTextRowHeightPx(4.25, 16, 0, 1))
+  assert.ok(libraryTextRowHeightPx(4.25, 16, 2, 1) > libraryTextRowHeightPx(4.25, 16, 0, 1))
 })
 
 test('soft-tile grid rows keep a fixed specimen height and a 20px gap', () => {
@@ -481,7 +495,7 @@ test('sameLibraryWindow ignores scroll-only identity so sibling cards can stay m
 
 test('expanded list row stays mounted while scrolling through its instance rows', () => {
   const estimated = 72
-  const gap = 8
+  const gap = libraryGapPx('list', 16)
   const heights = Array.from({ length: 30 }, () => estimated)
   heights[4] = estimated + 18 * 40
   const { tops, totalHeight } = libraryItemOffsets(heights, gap)

@@ -65,29 +65,54 @@ export function CatalogCardActions({
     )
   }
   const installLabel = installActionLabel(plan)
+  const rowPrimary: RowPrimary | null =
+    appearance === 'row'
+      ? plan.deactivate > 0
+        ? 'deactivate'
+        : plan.activate > 0
+          ? 'activate'
+          : plan.install > 0
+            ? 'install'
+            : plan.reinstall > 0
+              ? 'reinstall'
+              : null
+      : null
   return (
     <ActionDock offset={offset} visible={visible || formatMenuOpen} appearance={appearance}>
-      {plan.reinstall > 0 && (
-        <IconAction
-          label={actionLabel('Install update', plan.reinstall, plan.reinstall > 1)}
-          disabled={busy}
-          warn
-          appearance={appearance}
-          onClick={onReinstall}
-        >
-          <RefreshCw />
-        </IconAction>
-      )}
-      {plan.install > 0 && (
-        <IconAction label={installLabel} disabled={busy} success appearance={appearance} onClick={onInstall}>
-          <CirclePlus />
-        </IconAction>
-      )}
-      {plan.activate > 0 && (
-        <IconAction label={activateActionLabel(plan)} disabled={busy} appearance={appearance} onClick={onActivate}>
-          <Power />
-        </IconAction>
-      )}
+      {plan.reinstall > 0 &&
+        (rowPrimary === 'reinstall' ? (
+          <TextAction
+            label={actionLabel('Install update', plan.reinstall, plan.reinstall > 1)}
+            disabled={busy}
+            onClick={onReinstall}
+          />
+        ) : (
+          <IconAction
+            label={actionLabel('Install update', plan.reinstall, plan.reinstall > 1)}
+            disabled={busy}
+            warn
+            appearance={appearance}
+            onClick={onReinstall}
+          >
+            <RefreshCw />
+          </IconAction>
+        ))}
+      {plan.install > 0 &&
+        (rowPrimary === 'install' ? (
+          <TextAction label={installLabel} disabled={busy} onClick={onInstall} />
+        ) : (
+          <IconAction label={installLabel} disabled={busy} success appearance={appearance} onClick={onInstall}>
+            <CirclePlus />
+          </IconAction>
+        ))}
+      {plan.activate > 0 &&
+        (rowPrimary === 'activate' ? (
+          <TextAction label={activateActionLabel(plan)} disabled={busy} onClick={onActivate} />
+        ) : (
+          <IconAction label={activateActionLabel(plan)} disabled={busy} appearance={appearance} onClick={onActivate}>
+            <Power />
+          </IconAction>
+        ))}
       {(plan.activate > 0 || plan.install > 0) && onActivateUntilQuit ? (
         <IconAction label={ACTIVATE_UNTIL_QUIT_LABEL} disabled={busy} appearance={appearance} onClick={onActivateUntilQuit}>
           <Clock />
@@ -103,11 +128,14 @@ export function CatalogCardActions({
           <ArrowLeftRight />
         </IconAction>
       )}
-      {plan.deactivate > 0 && (
-        <IconAction label={deactivateActionLabel(plan)} disabled={busy} appearance={appearance} onClick={onDeactivate}>
-          <PowerOff />
-        </IconAction>
-      )}
+      {plan.deactivate > 0 &&
+        (rowPrimary === 'deactivate' ? (
+          <TextAction label={deactivateActionLabel(plan)} disabled={busy} onClick={onDeactivate} />
+        ) : (
+          <IconAction label={deactivateActionLabel(plan)} disabled={busy} appearance={appearance} onClick={onDeactivate}>
+            <PowerOff />
+          </IconAction>
+        ))}
       {plan.uninstall > 0 &&
         (formatUninstalls.length >= 2 && onUninstallFormat ? (
           <SplitUninstallIcon
@@ -152,9 +180,13 @@ export function SystemCardActions({
   if (!writable) return null
   return (
     <ActionDock offset={offset} visible={visible} appearance={appearance}>
-      <IconAction label="Deactivate" disabled={busy} appearance={appearance} onClick={onDeactivate}>
-        <PowerOff />
-      </IconAction>
+      {appearance === 'row' ? (
+        <TextAction label="Deactivate" disabled={busy} onClick={onDeactivate} />
+      ) : (
+        <IconAction label="Deactivate" disabled={busy} appearance={appearance} onClick={onDeactivate}>
+          <PowerOff />
+        </IconAction>
+      )}
       <IconAction label="Uninstall" disabled={busy} destructive appearance={appearance} onClick={onUninstall}>
         <CircleMinus />
       </IconAction>
@@ -162,7 +194,9 @@ export function SystemCardActions({
   )
 }
 
-type CardActionAppearance = 'chrome' | 'soft'
+type CardActionAppearance = 'chrome' | 'soft' | 'row'
+
+type RowPrimary = 'reinstall' | 'install' | 'activate' | 'deactivate'
 
 const destructiveIconClass =
   'bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-500/20 dark:text-red-400 dark:hover:bg-red-500/30'
@@ -183,6 +217,12 @@ const softFocusClass =
 
 const softFocusInsetClass =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--tile-ring)]'
+
+const rowFocusClass =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--background)]'
+
+const rowNeutralClass =
+  'bg-[var(--row-action)] text-[var(--row-ink)] hover:bg-[var(--row-selected)]'
 
 function SplitUninstallIcon({
   busy,
@@ -365,15 +405,53 @@ function ActionDock({
       data-no-marquee=""
       data-action-dock={appearance}
       className={cn(
-        'absolute z-10 flex gap-0.5 transition-opacity [transform:translateZ(0)]',
-        appearance === 'soft' ? 'top-2 right-2' : cn('top-1.5', offset ? 'right-11' : 'right-1.5'),
-        visible
-          ? 'opacity-100'
-          : 'pointer-events-none opacity-0',
+        appearance === 'row'
+          ? 'relative flex items-center gap-1'
+          : cn(
+              'absolute z-10 flex gap-0.5 transition-opacity [transform:translateZ(0)]',
+              appearance === 'soft' ? 'top-2 right-2' : cn('top-1.5', offset ? 'right-11' : 'right-1.5'),
+              visible ? 'opacity-100' : 'pointer-events-none opacity-0',
+            ),
       )}
     >
       {children}
     </div>
+  )
+}
+
+function TextAction({
+  label,
+  disabled,
+  onClick,
+}: {
+  label: string
+  disabled?: boolean
+  onClick: () => void
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          disabled={disabled}
+          aria-label={label}
+          className={cn(
+            'inline-flex h-7 items-center rounded-[7px] px-3 text-[12.5px] font-medium disabled:pointer-events-none disabled:opacity-50',
+            rowNeutralClass,
+            rowFocusClass,
+          )}
+          onClick={(event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            onClick()
+          }}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          {label}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -406,7 +484,9 @@ function IconAction({
           aria-label={label}
           className={cn(
             'inline-flex size-7 items-center justify-center outline-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3.5',
-            appearance === 'soft'
+            appearance === 'row'
+              ? cn('rounded-[7px]', tone === 'neutral' ? rowNeutralClass : softIconClass[tone], rowFocusClass)
+              : appearance === 'soft'
               ? cn(softIconClass[tone], softFocusClass)
               : cn(
                   'rounded-md',

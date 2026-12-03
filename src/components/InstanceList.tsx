@@ -1,6 +1,7 @@
 import type { MouseEvent, PointerEvent, ReactNode } from 'react'
+import { Ellipsis } from 'lucide-react'
 import { AaPreview, PreviewRetryBoundary } from '@/components/AaPreview'
-import { DestinationIcons, FormatBadge, InstanceInstallBadge, RetailBadge, SourceBadge, TrialBadge } from '@/components/Badges'
+import { DestinationIcons, FormatBadge, InstanceInstallBadge, RetailBadge, RowStatusDot, SourceBadge, TrialBadge } from '@/components/Badges'
 import { InstanceMenuItems } from '@/components/BatchActions'
 import { DisplaayMark } from '@/components/DisplaayMark'
 import { catalogFontFamily, systemFontFamily } from '@/components/FontFaceStyles'
@@ -14,7 +15,9 @@ import {
 import { hasInstanceMenuActions, instanceContextMenuOpen, instanceMenuPlan } from '@/lib/eligibility'
 import { entryHasPreviewFile } from '@/lib/group'
 import type { InstanceRow } from '@/lib/instances'
+import { formatLabel, normalizeFormat } from '@/lib/formats'
 import { cardPreviewSample } from '@/lib/previewSample'
+import { instanceInstallLabel } from '@/lib/state'
 import type { CatalogEntry } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -137,21 +140,35 @@ function InstanceRowMenu({
   )
 }
 
+const styleRowFocus =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--background)]'
+
+function styleStatus(state: InstanceRow['installState']): 'installed' | 'deactivated' | 'idle' {
+  if (state === 'deactivated') return 'deactivated'
+  if (state === 'uninstalled') return 'idle'
+  return 'installed'
+}
+
 export function InstanceList({
   rows,
   selectedEntryId,
   onSelectEntry,
   instanceActions,
   className,
+  variant = 'default',
+  inset = 'list',
 }: {
   rows: InstanceRow[]
   selectedEntryId?: string | null
   onSelectEntry?: (entryId: string) => void
   instanceActions?: InstanceActions
   className?: string
+  variant?: 'default' | 'family'
+  /** `list` lines the style name up with the family name. `text` sits inside the band's px-3. */
+  inset?: 'list' | 'text'
 }) {
   return (
-    <ul className={cn('space-y-1 border-t px-3 py-2', className)}>
+    <ul className={cn(variant === 'family' ? 'flex flex-col' : 'space-y-1 border-t px-3 py-2', className)}>
       {rows.map((row) => {
         const family = row.catalogEntryId
           ? catalogFontFamily(row.catalogEntryId)
@@ -164,7 +181,78 @@ export function InstanceList({
           row.catalogEntryId && instanceActions
             ? instanceActions.entries.find((item) => item.id === row.catalogEntryId)
             : undefined
-        const button = (
+        const familyRow = variant === 'family'
+        const format = row.format ? normalizeFormat(row.format) : ''
+        const button = familyRow ? (
+          <div
+            className={cn(
+              'flex h-10 items-center gap-2 border-t border-[var(--row-style-line)]',
+              inset === 'text' ? 'pr-0 pl-[14px]' : 'pr-3 pl-[87px]',
+            )}
+          >
+            <button
+              type="button"
+              disabled={!clickable}
+              onClick={() => row.catalogEntryId && onSelectEntry?.(row.catalogEntryId)}
+              className={cn(
+                'flex min-w-0 flex-1 items-center gap-2 text-left',
+                styleRowFocus,
+                !clickable && 'cursor-default',
+              )}
+            >
+              <RowStatusDot state={styleStatus(row.installState)} size="sm" />
+              <span className="truncate text-[13px] text-[var(--row-style)]">{row.label}</span>
+              {row.weight ? (
+                <span className="shrink-0 text-[12px] text-[var(--row-meta)]">
+                  {row.weight}
+                  {row.italic ? ' italic' : ''}
+                </span>
+              ) : null}
+            </button>
+            {row.retailSynced ? <RetailBadge className="shrink-0" /> : null}
+            {row.retailSynced && row.retailTrial ? <TrialBadge /> : null}
+            {row.hasSource ? <SourceBadge className="shrink-0" /> : null}
+            <DestinationIcons
+              macos={Boolean(row.macosCopy)}
+              adobe={Boolean(row.adobeCopy)}
+              className="shrink-0 text-[var(--row-meta)]"
+            />
+            {format ? (
+              <span className="shrink-0 text-[12px] text-[var(--tile-format)]" title={formatLabel(format)}>
+                {format.toUpperCase()}
+              </span>
+            ) : null}
+            {row.installState ? (
+              <span className="shrink-0 text-[12px] text-[var(--row-meta)]">{instanceInstallLabel(row.installState)}</span>
+            ) : null}
+            {entry && instanceActions ? (
+              <button
+                type="button"
+                data-no-marquee=""
+                aria-label={`Actions for ${row.label}`}
+                className={cn(
+                  'inline-flex size-7 shrink-0 items-center justify-center rounded-[7px] text-[var(--row-ink-muted)] hover:bg-[var(--row-action)]',
+                  styleRowFocus,
+                )}
+                onClick={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  const rect = event.currentTarget.getBoundingClientRect()
+                  event.currentTarget.parentElement?.dispatchEvent(
+                    new MouseEvent('contextmenu', {
+                      bubbles: true,
+                      cancelable: true,
+                      clientX: rect.left,
+                      clientY: rect.bottom,
+                    }),
+                  )
+                }}
+              >
+                <Ellipsis className="size-3.5" />
+              </button>
+            ) : null}
+          </div>
+        ) : (
           <button
             type="button"
             disabled={!clickable}
