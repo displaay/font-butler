@@ -8,9 +8,15 @@ import {
   applyMeasuredCardHeights,
   contentOffsetTop,
   gridCardMinWidthRem,
+  libraryCardMeasureEpoch,
+  libraryGapPx,
+  libraryGridColumns,
+  libraryGridRowHeightPx,
   libraryRowHeightPx,
   libraryWindowMetrics,
+  retainMeasuredCardHeights,
   sameLibraryWindow,
+  type RetainedCardHeight,
   type LibraryWindowLayout,
   type LibraryWindowMetrics,
 } from '@/lib/libraryWindow'
@@ -68,7 +74,9 @@ export function useLibraryWindow(options: {
   layout: ViewLayout
   previewSize: number
   extraLines?: number
+  itemExtraLines?: readonly number[]
   sampleLines?: number
+  tab: string
   viewportRef: RefObject<HTMLElement | null>
   gridRef: RefObject<HTMLElement | null>
   enabled?: boolean
@@ -84,7 +92,9 @@ export function useLibraryWindow(options: {
     layout,
     previewSize,
     extraLines = 0,
+    itemExtraLines,
     sampleLines = 1,
+    tab,
     viewportRef,
     gridRef,
     enabled = true,
@@ -103,6 +113,8 @@ export function useLibraryWindow(options: {
     originLeft: 0,
     originTop: 0,
   })
+  const measuredHeightsRef = useRef(new Map<string, RetainedCardHeight>())
+  const measureEpochRef = useRef('')
 
   useLayoutEffect(() => {
     if (!enabled) return
@@ -132,16 +144,36 @@ export function useLibraryWindow(options: {
       const gridOffsetTop = contentOffsetTop(gridNode, viewportNode)
       const estimatedRowHeight = libraryRowHeightPx(layout, previewSize, rootFontSize, extraLines, sampleLines)
       let itemHeights: number[] | undefined
+      const gap = libraryGapPx(layout, rootFontSize)
+      const columns = layout === 'grid' ? libraryGridColumns(width, minCardWidth, gap) : 1
+      const epoch = libraryCardMeasureEpoch({ layout, columns, previewSize, extraLines, sampleLines, tab })
+      const resetHeights = epoch !== measureEpochRef.current
+      measureEpochRef.current = epoch
       if (itemKeys && itemKeys.length === count) {
-        const measuredHeights = new Map<string, number>()
+        const mountedHeights = new Map<string, number>()
         for (const node of Array.from(gridNode.querySelectorAll('[data-family-key]'))) {
           if (!(node instanceof HTMLElement)) continue
           const key = node.getAttribute('data-family-key')
           if (!key) continue
           const boxHeight = Math.ceil(node.getBoundingClientRect().height)
-          if (boxHeight > 0) measuredHeights.set(key, boxHeight)
+          if (boxHeight > 0) mountedHeights.set(key, boxHeight)
         }
-        itemHeights = applyMeasuredCardHeights(itemKeys as string[], estimatedRowHeight, measuredHeights)
+        const estimated =
+          layout === 'grid' && itemExtraLines && itemExtraLines.length === count
+            ? itemExtraLines.map((lines) => libraryGridRowHeightPx(previewSize, rootFontSize, lines))
+            : itemKeys.map(() => estimatedRowHeight)
+        measuredHeightsRef.current = retainMeasuredCardHeights(
+          measuredHeightsRef.current,
+          itemKeys,
+          mountedHeights,
+          estimated,
+          { reset: resetHeights, retainUnmounted: layout === 'grid' },
+        )
+        const retainedHeights = new Map<string, number>()
+        for (const [key, entry] of measuredHeightsRef.current) retainedHeights.set(key, entry.height)
+        itemHeights = applyMeasuredCardHeights(itemKeys, estimated, retainedHeights)
+      } else if (resetHeights) {
+        measuredHeightsRef.current = new Map()
       }
       const next = libraryWindowMetrics({
         count,
@@ -192,7 +224,7 @@ export function useLibraryWindow(options: {
       observer.disconnect()
       viewport.removeEventListener('scroll', onScroll)
     }
-  }, [count, enabled, extraLines, sampleLines, frozen, itemKeys, layout, previewSize, gridRef, viewportRef])
+  }, [count, enabled, extraLines, itemExtraLines, sampleLines, tab, frozen, itemKeys, layout, previewSize, gridRef, viewportRef])
 
   const gridStyle = useMemo<CSSProperties>(() => {
     const columns =

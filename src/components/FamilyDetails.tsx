@@ -5,15 +5,26 @@ import { cn } from '@/lib/utils'
 import type { FamilyDetail } from '../../shared/family-details.ts'
 
 /** Star display for a library card. Renders nothing without a rating. */
-export function FamilyRatingBadge({ rating }: { rating?: number | null }) {
+export function FamilyRatingBadge({
+  rating,
+  compact = false,
+}: {
+  rating?: number | null
+  compact?: boolean
+}) {
   if (!rating) return null
   return (
     <span
-      className="inline-flex items-center gap-0.5 text-xs text-muted-foreground"
+      className={cn(
+        'inline-flex shrink-0 items-center gap-0.5',
+        compact
+          ? 'text-[11px] leading-none text-[var(--tile-format)] [&_svg]:size-[11px]'
+          : 'text-xs text-muted-foreground',
+      )}
       title={`Rated ${rating} of 5`}
       data-family-rating={rating}
     >
-      <Star className="size-3 fill-current" />
+      <Star className={cn('fill-current', compact ? 'size-[11px]' : 'size-3')} />
       {rating}
     </span>
   )

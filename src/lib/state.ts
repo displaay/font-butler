@@ -99,6 +99,35 @@ export function isNotInstalledLabel(entry: CatalogEntry): boolean {
   return displayStateParts(entry).includes('Not installed')
 }
 
+/** Soft-tile detail line: warn, danger, or muted. Install state is not an alert. */
+export function gridDetailTone(text: string): 'warn' | 'danger' | 'muted' {
+  if (
+    text === 'Trial' ||
+    text === 'Two copies' ||
+    text.includes('Update') ||
+    text.includes('Review') ||
+    text.includes('paused')
+  ) {
+    return 'warn'
+  }
+  if (
+    text.includes('offline') ||
+    text.includes('unreadable') ||
+    text.includes('missing') ||
+    text.includes('Preview') ||
+    isMixedFormatConflict(text)
+  ) {
+    return 'danger'
+  }
+  return 'muted'
+}
+
+/** Duplicate-format alerts only. "Not installed" and "2 of 5 installed" are not conflicts. */
+function isMixedFormatConflict(text: string): boolean {
+  if (text === 'Multiple formats installed') return true
+  return /^[A-Z0-9]+ and [A-Z0-9]+ installed$/.test(text)
+}
+
 export function needsLocateSource(entry: CatalogEntry): boolean {
   if (entry.previewOnly) return entry.sourceAvailability === 'missing' || entry.status === 'source-missing'
   return (

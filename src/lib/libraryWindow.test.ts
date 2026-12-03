@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  LIBRARY_GRID_GAP_REM,
   alignLibraryWindowToRows,
   applyMeasuredCardHeights,
   catalogEntriesForPreviewCss,
+  catalogGridExtraLines,
+  libraryCardMeasureEpoch,
   libraryCardRects,
+  libraryGapPx,
   libraryGridColumns,
+  libraryGridRowHeightPx,
   libraryGridRowHeights,
   libraryItemOffsets,
   libraryItemRect,
@@ -16,12 +21,14 @@ import {
   libraryWindowRange,
   libraryWindowRangeFromHeights,
   resolveScrollToFamily,
+  retainMeasuredCardHeights,
+  systemGridExtraLines,
   sameLibraryWindow,
   sliceLibraryWindow,
   systemFacesForPreviewCss,
 } from './libraryWindow.ts'
 import { catalogEntriesNeedingPreviewCss, catalogPreviewFingerprint } from './preview.ts'
-import type { CatalogEntry, FontFaceInfo, SystemFace } from './types.ts'
+import type { CatalogEntry, FamilyGroup, FontFaceInfo, SystemFace } from './types.ts'
 
 function face(familyName: string): FontFaceInfo {
   return {
@@ -57,6 +64,20 @@ function entry(id: string, familyName = id): CatalogEntry {
 function group(id: string) {
   const catalog = entry(id)
   return { key: id, familyName: id, entries: [catalog] }
+}
+
+function familyGroup(entries: CatalogEntry[], status: CatalogEntry['status'] = entries[0]?.status ?? 'installed'): FamilyGroup {
+  return {
+    key: entries[0]?.id ?? 'family',
+    familyName: entries[0]?.faces[0]?.familyName ?? 'Family',
+    entries,
+    faces: entries.flatMap((item) => item.faces),
+    isVariable: false,
+    instanceCount: entries.length,
+    status,
+    previewEntryId: entries[0]?.id ?? 'family',
+    addedAt: 1,
+  }
 }
 
 test('libraryGridColumns fills auto-fit tracks from the min card width', () => {
@@ -96,6 +117,155 @@ test('libraryWindowRange only covers visible rows plus overscan, not the full ca
   assert.ok(scrolled.start > 0)
   assert.ok(scrolled.end < 400)
   assert.ok(scrolled.end - scrolled.start < 80)
+})
+
+test('soft-tile grid rows keep a fixed specimen height and a 20px gap', () => {
+  assert.equal(LIBRARY_GRID_GAP_REM, 1.25)
+  assert.equal(libraryGapPx('grid', 16), 20)
+  assert.equal(libraryGridRowHeightPx(2, 16, 0), 181)
+  assert.equal(libraryGridRowHeightPx(6.5, 13.5, 0), 181)
+  assert.equal(libraryGridRowHeightPx(4.25, 16, 2), 181 + 34)
+})
+
+test('grid height estimates include system lines, stacked alerts, and source paths', () => {
+  const none = { subtitle: false, showSourcePath: false }
+  assert.equal(systemGridExtraLines({ protected: true }, none), 1)
+  assert.equal(libraryGridRowHeightPx(2, 16, 1), 198)
+  assert.equal(systemGridExtraLines({ protected: false }, none), 0)
+  assert.equal(
+    systemGridExtraLines({ protected: true }, { subtitle: true, showSourcePath: true }),
+    3,
+  )
+  assert.equal(libraryGridRowHeightPx(2, 16, 3), 181 + 51)
+
+  const installed = familyGroup([entry('plain', 'Plain')])
+  assert.equal(catalogGridExtraLines(installed, none), 0)
+
+  const missing = entry('missing', 'Missing')
+  missing.status = 'uninstalled'
+  missing.installedPath = undefined
+  assert.equal(catalogGridExtraLines(familyGroup([missing]), none), 0)
+
+  const held = entry('held', 'Held')
+  held.status = 'outdated'
+  held.updateHold = 'restore'
+  assert.equal(catalogGridExtraLines(familyGroup([held], 'outdated'), none), 2)
+
+  const copy = entry('copy', 'Copy')
+  copy.activationWarning = 'Two copies of Regular are active'
+  assert.equal(catalogGridExtraLines(familyGroup([copy]), none), 1)
+
+  const otf = entry('otf', 'Mix')
+  otf.format = 'otf'
+  const ttf = entry('ttf', 'Mix')
+  ttf.format = 'ttf'
+  assert.equal(catalogGridExtraLines(familyGroup([otf, ttf]), none), 1)
+
+  const bold = entry('bold', 'Part')
+  bold.status = 'uninstalled'
+  bold.installedPath = undefined
+  bold.faces = [{ ...face('Part'), styleName: 'Bold', fullName: 'Part Bold', postscriptName: 'Part-Bold' }]
+  assert.equal(catalogGridExtraLines(familyGroup([entry('reg', 'Part'), bold]), none), 1)
+
+  const offlineA = entry('off-a', 'Offline')
+  offlineA.sourceAvailability = 'offline'
+  const offlineB = entry('off-b', 'Offline')
+  offlineB.sourceAvailability = 'offline'
+  const offline = familyGroup([offlineA, offlineB])
+  assert.equal(catalogGridExtraLines(offline, { subtitle: true, showSourcePath: true }), 4)
+  assert.equal(libraryGridRowHeightPx(2, 16, 4), 181 + 68)
+
+  const trial = entry('trial', 'TrialFam')
+  trial.retailRelativePath = 'TrialFam/Regular.otf'
+  trial.retailFamilyName = 'TrialFam'
+  assert.equal(
+    catalogGridExtraLines(familyGroup([trial]), {
+      ...none,
+      retail: { enabled: true, mode: 'trial', fonts: [{ familyName: 'TrialFam', enabled: true }] },
+    }),
+    1,
+  )
+})
+
+function heightsOf(retained: ReadonlyMap<string, { height: number }>): Map<string, number> {
+  return new Map([...retained].map(([key, entry]) => [key, entry.height]))
+}
+
+test('list and text views drop measured heights once a row unmounts', () => {
+  const estimated = [72, 72]
+  const mounted = retainMeasuredCardHeights(new Map(), ['A', 'B'], new Map([['A', 640]]), estimated, {
+    reset: false,
+    retainUnmounted: false,
+  })
+  assert.equal(mounted.get('A')?.height, 640)
+  const unmounted = retainMeasuredCardHeights(mounted, ['A', 'B'], new Map(), estimated, {
+    reset: false,
+    retainUnmounted: false,
+  })
+  assert.equal(unmounted.has('A'), false)
+  assert.deepEqual(applyMeasuredCardHeights(['A', 'B'], estimated, heightsOf(unmounted)), [72, 72])
+})
+
+test('grid view keeps a measured height across unmount while the estimate matches', () => {
+  const estimated = [198, 181]
+  const mounted = retainMeasuredCardHeights(
+    new Map(),
+    ['System', 'Plain'],
+    new Map([['System', 210]]),
+    estimated,
+    { reset: false, retainUnmounted: true },
+  )
+  const scrolled = retainMeasuredCardHeights(mounted, ['System', 'Plain'], new Map(), estimated, {
+    reset: false,
+    retainUnmounted: true,
+  })
+  assert.equal(scrolled.get('System')?.height, 210)
+  assert.equal(scrolled.get('System')?.estimated, 198)
+  assert.deepEqual(applyMeasuredCardHeights(['System', 'Plain'], estimated, heightsOf(scrolled)), [210, 181])
+
+  const pruned = retainMeasuredCardHeights(scrolled, ['System'], new Map(), [198], {
+    reset: false,
+    retainUnmounted: true,
+  })
+  assert.equal(pruned.has('Plain'), false)
+  assert.equal(pruned.get('System')?.height, 210)
+})
+
+test('grid view drops a retained height when the card estimate changes', () => {
+  const before = retainMeasuredCardHeights(new Map(), ['Family', 'Other'], new Map([['Family', 249], ['Other', 198]]), [249, 198], {
+    reset: false,
+    retainUnmounted: true,
+  })
+  const filtered = retainMeasuredCardHeights(before, ['Family', 'Other'], new Map(), [181, 198], {
+    reset: false,
+    retainUnmounted: true,
+  })
+  assert.equal(filtered.has('Family'), false)
+  assert.equal(filtered.get('Other')?.height, 198)
+  assert.deepEqual(applyMeasuredCardHeights(['Family', 'Other'], [181, 198], heightsOf(filtered)), [181, 198])
+})
+
+test('switching library, system, or updates clears cached measurements', () => {
+  const base = { layout: 'grid' as const, columns: 4, previewSize: 2, extraLines: 0, sampleLines: 1, tab: 'library' }
+  assert.equal(libraryCardMeasureEpoch(base), libraryCardMeasureEpoch({ ...base }))
+  assert.notEqual(libraryCardMeasureEpoch(base), libraryCardMeasureEpoch({ ...base, layout: 'list' }))
+  assert.notEqual(libraryCardMeasureEpoch(base), libraryCardMeasureEpoch({ ...base, columns: 2 }))
+  assert.notEqual(libraryCardMeasureEpoch(base), libraryCardMeasureEpoch({ ...base, extraLines: 1 }))
+  assert.notEqual(libraryCardMeasureEpoch(base), libraryCardMeasureEpoch({ ...base, previewSize: 4 }))
+  assert.notEqual(libraryCardMeasureEpoch(base), libraryCardMeasureEpoch({ ...base, sampleLines: 3 }))
+  assert.notEqual(libraryCardMeasureEpoch(base), libraryCardMeasureEpoch({ ...base, tab: 'system' }))
+  assert.notEqual(libraryCardMeasureEpoch(base), libraryCardMeasureEpoch({ ...base, tab: 'updates' }))
+
+  const cached = retainMeasuredCardHeights(new Map(), ['Helvetica'], new Map([['Helvetica', 198]]), [198], {
+    reset: false,
+    retainUnmounted: true,
+  })
+  const switched = retainMeasuredCardHeights(cached, ['Helvetica'], new Map(), [198], {
+    reset: libraryCardMeasureEpoch(base) !== libraryCardMeasureEpoch({ ...base, tab: 'system' }),
+    retainUnmounted: true,
+  })
+  assert.equal(switched.has('Helvetica'), false)
+  assert.deepEqual(applyMeasuredCardHeights(['Helvetica'], [198], heightsOf(switched)), [198])
 })
 
 test('library window aligns to full rows so CSS grid columns stay stable', () => {

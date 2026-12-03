@@ -18,13 +18,16 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { TAG_COLOR_CHOICES, tagIdsForFamily, type FamilyTag, type FamilyTagAssignment } from '../../shared/family-tags.ts'
+import { cn } from '@/lib/utils'
 
 export function FamilyTagDots({
   definitions,
   appliedIds,
+  className,
 }: {
   definitions: readonly FamilyTag[]
   appliedIds: readonly string[]
+  className?: string
 }) {
   const byId = new Map(definitions.map((tag) => [tag.id, tag]))
   const tags = appliedIds.flatMap((id) => {
@@ -33,7 +36,7 @@ export function FamilyTagDots({
   })
   if (tags.length === 0) return null
   return (
-    <span className="inline-flex items-center gap-1" aria-label="Tags">
+    <span className={cn('inline-flex shrink-0 items-center gap-1', className)} aria-label="Tags">
       {tags.map((tag) => (
         <span
           key={tag.id}

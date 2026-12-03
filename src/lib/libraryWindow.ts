@@ -1,6 +1,10 @@
-import type { CatalogEntry, SystemFace, ViewLayout } from './types'
+import { mixedFormatWarning, occupyingFormats } from './formats'
+import { familyBadgeEntry, familyStatusSummary, hasRetailSyncedSource } from './group'
+import { displayStateParts } from './state'
+import type { CatalogEntry, FamilyGroup, SystemFace, ViewLayout } from './types'
+import type { RetailSyncView } from '../../shared/retail.ts'
 
-export const LIBRARY_GRID_GAP_REM = 0.75
+export const LIBRARY_GRID_GAP_REM = 1.25
 export const LIBRARY_LIST_GAP_REM = 0.5
 export const LIBRARY_OVERSCAN_ROWS = 3
 
@@ -55,10 +59,103 @@ export function libraryGridRowHeightPx(
   rootFontSize: number,
   extraLines = 0,
 ): number {
-  const preview = previewSize * 2 * rootFontSize
-  const pad = (previewSize < 3.25 ? 0.5 : 0.75) * rootFontSize
-  const identity = (1.25 + extraLines * 1.225) * rootFontSize + pad * 2
-  return Math.ceil(preview + identity + 2)
+  // Tile height is fixed. Preview size still sizes the specimen and the column.
+  void previewSize
+  void rootFontSize
+  const tile = 156
+  const metaBlock = 8 + 17
+  const detailLine = 3 + 14
+  return tile + metaBlock + Math.max(0, extraLines) * detailLine
+}
+
+const GRID_INSTALL_STATE_LINES = new Set(['Installed', 'Deactivated', 'Not installed'])
+
+/** Detail lines under a library soft tile: alerts, duplicate copies, subtitle, source paths. */
+export function catalogGridExtraLines(
+  group: FamilyGroup,
+  options: { retail?: RetailSyncView | null; subtitle: boolean; showSourcePath: boolean },
+): number {
+  let lines = 0
+  for (const part of displayStateParts(familyBadgeEntry(group))) {
+    if (!GRID_INSTALL_STATE_LINES.has(part)) lines += 1
+  }
+  if (hasRetailSyncedSource(group, options.retail) && options.retail?.mode === 'trial') lines += 1
+  if (mixedFormatWarning(occupyingFormats(group.entries))) lines += 1
+  if (familyStatusSummary(group)) lines += 1
+  const copies = new Set<string>()
+  for (const entry of group.entries) {
+    if ((entry.status === 'installed' || entry.status === 'outdated') && entry.activationWarning) {
+      copies.add(entry.activationWarning)
+    }
+  }
+  lines += copies.size
+  if (options.subtitle) lines += 1
+  if (options.showSourcePath) lines += group.entries.length
+  return lines
+}
+
+/** Detail lines under a system soft tile: the System mark, instance count, and one path. */
+export function systemGridExtraLines(
+  group: { protected: boolean },
+  options: { subtitle: boolean; showSourcePath: boolean },
+): number {
+  let lines = 0
+  if (group.protected) lines += 1
+  if (options.subtitle) lines += 1
+  if (options.showSourcePath) lines += 1
+  return lines
+}
+
+/** A measured card height, valid only while its estimate still matches. */
+export type RetainedCardHeight = {
+  height: number
+  estimated: number
+}
+
+/** Cache key for measured card heights. Changes when the row structure or tab changes. */
+export function libraryCardMeasureEpoch(input: {
+  layout: ViewLayout
+  columns: number
+  previewSize: number
+  extraLines: number
+  sampleLines: number
+  tab: string
+}): string {
+  return [input.layout, input.columns, input.previewSize, input.extraLines, input.sampleLines, input.tab].join('|')
+}
+
+/**
+ * Keep grid measurements after a row unmounts, and only while that card's
+ * estimated height is unchanged. List and text views pass `retainUnmounted: false`
+ * because expansion is local state that resets when the card unmounts.
+ * `reset` drops the cache when layout, columns, view options, or the active tab change.
+ */
+export function retainMeasuredCardHeights(
+  retained: ReadonlyMap<string, RetainedCardHeight>,
+  keys: readonly string[],
+  mounted: ReadonlyMap<string, number>,
+  estimated: readonly number[],
+  options: { reset: boolean; retainUnmounted: boolean },
+): Map<string, RetainedCardHeight> {
+  const live = new Set(keys)
+  const estimateByKey = new Map<string, number>()
+  keys.forEach((key, index) => {
+    const value = estimated[index]
+    estimateByKey.set(key, Number.isFinite(value) ? value : 0)
+  })
+  const next = new Map<string, RetainedCardHeight>()
+  if (!options.reset && options.retainUnmounted) {
+    for (const [key, entry] of retained) {
+      if (!live.has(key) || entry.height <= 0) continue
+      if (estimateByKey.get(key) !== entry.estimated) continue
+      next.set(key, entry)
+    }
+  }
+  for (const [key, height] of mounted) {
+    if (!live.has(key) || height <= 0) continue
+    next.set(key, { height, estimated: estimateByKey.get(key) ?? 0 })
+  }
+  return next
 }
 
 export function libraryListRowHeightPx(rootFontSize: number, extraLines = 0): number {
@@ -238,14 +335,15 @@ export function libraryWindowPads(options: {
 }
 
 export function applyMeasuredCardHeights(
-  keys: string[],
-  estimated: number,
+  keys: readonly string[],
+  estimated: number | readonly number[],
   measured: ReadonlyMap<string, number> = new Map(),
 ): number[] {
-  const fallback = Math.max(0, estimated)
-  return keys.map((key) => {
+  return keys.map((key, index) => {
     const height = measured.get(key)
-    return Number.isFinite(height) && (height as number) > 0 ? (height as number) : fallback
+    if (Number.isFinite(height) && (height as number) > 0) return height as number
+    const fallback = typeof estimated === 'number' ? estimated : (estimated[index] ?? 0)
+    return Math.max(0, fallback)
   })
 }
 

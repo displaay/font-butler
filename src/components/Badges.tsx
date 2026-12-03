@@ -86,6 +86,147 @@ export function FormatBadges({
   )
 }
 
+/** Quiet top-left marks on a soft grid tile: computer, Adobe, Displaay, source. */
+export function GridLocationIcons({
+  macos = false,
+  adobe = false,
+  retail = false,
+  source = false,
+}: {
+  macos?: boolean
+  adobe?: boolean
+  retail?: boolean
+  source?: boolean
+}) {
+  if (!macos && !adobe && !retail && !source) return null
+  const icon = 'size-3 shrink-0'
+  return (
+    <span className="pointer-events-none absolute top-3 left-3 z-10 flex h-3.5 items-center gap-1.5 text-[var(--tile-icon)]">
+      {macos ? (
+        <span title="This computer">
+          <Monitor className={icon} aria-hidden />
+        </span>
+      ) : null}
+      {adobe ? (
+        <span title="Adobe folder">
+          <AdobeLogo className={icon} />
+        </span>
+      ) : null}
+      {retail ? (
+        <span
+          title="Displaay retail"
+          aria-label="Displaay retail"
+          className="inline-flex size-[13px] items-center justify-center rounded-full text-[8px] font-bold leading-none ring-1 ring-inset ring-current"
+        >
+          D
+        </span>
+      ) : null}
+      {source ? (
+        <span title="Source file on disk" aria-label="Source file on disk">
+          <Link2 className={icon} aria-hidden />
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
+/** Installed dot or deactivated ring. Hidden while the action dock is open. */
+export function GridStatusMark({ state }: { state: 'installed' | 'deactivated' | 'none' }) {
+  if (state === 'none') return null
+  if (state === 'deactivated') {
+    return (
+      <span
+        role="img"
+        aria-label="Deactivated"
+        title="Deactivated"
+        className="pointer-events-none absolute top-[11.5px] right-3 z-10 size-[7px] rounded-full shadow-[inset_0_0_0_1.5px_var(--tile-status-ring)]"
+      />
+    )
+  }
+  return (
+    <span
+      role="img"
+      aria-label="Installed"
+      title="Installed"
+      className="pointer-events-none absolute top-3 right-3 z-10 size-1.5 rounded-full bg-[#22C55E]"
+    />
+  )
+}
+
+const gridAlertToneClass = {
+  warn: { dot: 'bg-[#F59E0B]', text: 'text-[#B45309] dark:text-[#FBBF24]' },
+  danger: { dot: 'bg-[#EF4444]', text: 'text-[#B91C1C] dark:text-[#FCA5A5]' },
+  muted: { dot: 'bg-[#A1A1AA]', text: 'text-[var(--tile-name-muted)]' },
+} as const
+
+/** Tone-colored 5px dot plus alert text under a soft tile. */
+export function GridDetailAlert({
+  tone,
+  title,
+  children,
+}: {
+  tone: 'warn' | 'danger' | 'muted'
+  title?: string
+  children: string
+}) {
+  const colors = gridAlertToneClass[tone]
+  return (
+    <span
+      className={cn('flex min-w-0 items-center gap-[5px] text-[11px] font-medium leading-[1.3]', colors.text)}
+      title={title ?? children}
+    >
+      <span aria-hidden className={cn('size-[5px] shrink-0 rounded-full', colors.dot)} />{children}
+    </span>
+  )
+}
+
+/** Right-aligned `VF · OTF · TTF`. Formats that are not installed are dimmed. */
+export function GridFormatText({
+  isVariable,
+  formats,
+  occupying,
+  hideFormats = false,
+}: {
+  isVariable: boolean
+  formats: string[]
+  occupying?: string[]
+  hideFormats?: boolean
+}) {
+  const live = occupying && occupying.length > 0 ? new Set(occupying.map((format) => normalizeFormat(format))) : null
+  const items: Array<{ key: string; text: string; dim: boolean; title: string }> = []
+  if (isVariable) items.push({ key: 'vf', text: 'VF', dim: false, title: 'Variable font' })
+  if (!hideFormats) {
+    for (const format of formats) {
+      const value = normalizeFormat(format)
+      if (!value || items.some((item) => item.key === value)) continue
+      const inactive = Boolean(live && !live.has(value))
+      items.push({
+        key: value,
+        text: value.toUpperCase(),
+        dim: inactive,
+        title: inactive ? `${formatLabel(value)} · not installed` : formatLabel(value),
+      })
+    }
+  }
+  if (items.length === 0) return null
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 text-[11px] leading-[1.3]">
+      {items.map((item, index) => (
+        <span key={item.key} className="inline-flex items-center gap-1">
+          {index > 0 ? (
+            <span aria-hidden className="text-[var(--tile-format-sep)]">
+              ·
+            </span>
+          ) : null}
+          <span title={item.title} className={item.dim ? 'text-[var(--tile-format-dim)]' : 'text-[var(--tile-format)]'}>
+            {item.text}
+          </span>
+        </span>
+      ))}
+    </span>
+  )
+}
+
 export function VfBadge({ show }: { show: boolean }) {
   if (!show) return null
   return <Badge>VF</Badge>
@@ -177,8 +318,10 @@ export function InstanceInstallBadge({ state }: { state: InstanceInstallState })
 
 export function DuplicateCopyBadges({
   entries,
+  appearance = 'badge',
 }: {
   entries: Array<{ activationWarning?: string; status?: string }>
+  appearance?: 'badge' | 'alert'
 }) {
   const messages = [
     ...new Set(
@@ -189,6 +332,17 @@ export function DuplicateCopyBadges({
     ),
   ]
   if (messages.length === 0) return null
+  if (appearance === 'alert') {
+    return (
+      <>
+        {messages.map((message) => (
+          <GridDetailAlert key={message} tone="warn" title={message}>
+            Two copies
+          </GridDetailAlert>
+        ))}
+      </>
+    )
+  }
   return (
     <>
       {messages.map((message) => (

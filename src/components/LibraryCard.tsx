@@ -1,7 +1,7 @@
 import { memo, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react'
 import { Check, ChevronDown, FolderMinus, FolderOpen, Plus, SquareSplitHorizontal } from 'lucide-react'
 import { AaPreview, CyclingAaPreview, PreviewRetryBoundary } from '@/components/AaPreview'
-import { DuplicateCopyBadges, NameWithFormatTags, RetailBadge, SourceBadge, StateBadges, DestinationIcons, TrialBadge } from '@/components/Badges'
+import { DuplicateCopyBadges, GridDetailAlert, GridFormatText, GridLocationIcons, GridStatusMark, NameWithFormatTags, RetailBadge, SourceBadge, StateBadges, DestinationIcons, TrialBadge } from '@/components/Badges'
 import { Badge } from '@/components/ui/badge'
 import { CatalogMenuItems } from '@/components/BatchActions'
 import { DisplaayMark } from '@/components/DisplaayMark'
@@ -30,13 +30,53 @@ import { mixedFormatWarning, occupyingFormats, uniqueEntryFormats, formatSwap } 
 import { familyBadgeEntry, familyStatusSummary, hasManagedInstall, hasRetailSyncedSource, hasSourceMissing, hasTrackedSource, entryHasPreviewFile } from '@/lib/group'
 import { catalogHoverInstanceRows, catalogInstanceRows } from '@/lib/instances'
 import { projectContainsAll, writeFontButlerEntries } from '@/lib/projects'
-import { displayStateParts, familyCopyDestinations, isNotInstalledLabel, needsLocateSource } from '@/lib/state'
+import { displayStateParts, familyCopyDestinations, gridDetailTone, isNotInstalledLabel, needsLocateSource } from '@/lib/state'
 import type { FamilyGroup, ProjectSet, RetailSyncView, ViewLayout } from '@/lib/types'
 import { useCardActionChrome } from '@/hooks/useCardActionChrome'
 import { cardPreviewSample } from '@/lib/previewSample'
 import { DEFAULT_TEXT_PREVIEW } from '@/lib/textPreview'
 import { cardPreviewFromRequest, previewRequestActive, type PreviewRequest } from '../../shared/library-search.ts'
 import { cn } from '@/lib/utils'
+
+function libraryGridDockOpen({
+  batch,
+  uninstallOnly,
+  selected,
+  actionsVisible,
+  previewOnly,
+  missingSource,
+  plan,
+  formatSwap,
+  onFormatSwap,
+  onSwitch,
+}: {
+  batch: CatalogBatchPlan | null
+  uninstallOnly: boolean
+  selected: boolean
+  actionsVisible: boolean
+  previewOnly: boolean
+  missingSource: boolean
+  plan: CatalogBatchPlan
+  formatSwap: { from: string; to: string } | null
+  onFormatSwap?: () => void
+  onSwitch?: () => void
+}): boolean {
+  if (batch || uninstallOnly || !(selected || actionsVisible)) return false
+  if (previewOnly) return missingSource
+  if (
+    plan.reinstall > 0 ||
+    plan.install > 0 ||
+    plan.activate > 0 ||
+    plan.deactivate > 0 ||
+    plan.uninstall > 0 ||
+    plan.forget > 0
+  ) {
+    return true
+  }
+  if (formatSwap && onFormatSwap) return true
+  if (onSwitch) return true
+  return false
+}
 
 export const LibraryCard = memo(function LibraryCard({
   group,
@@ -296,11 +336,42 @@ export const LibraryCard = memo(function LibraryCard({
   const showDestIcons = !hideDestinations && (dest.macos || dest.adobe)
   const showSourceIcon = hasTrackedSource(group)
   const showRetailIcon = hasRetailSyncedSource(group, retail)
-  const overlayDeactivated = layout === 'grid' && deactivated
-  const overlayMixed = layout === 'grid' && Boolean(mixedWarning)
-  const showOverlayIcons =
-    layout === 'grid' && (showDestIcons || showSourceIcon || showRetailIcon || notInstalled)
-  const showCorner = showOverlayIcons || overlayDeactivated || overlayMixed
+  const previewOnly = group.entries.every((entry) => entry.previewOnly)
+  const gridMuted = muted || previewOnly
+  const gridDockOpen = libraryGridDockOpen({
+    batch,
+    uninstallOnly,
+    selected,
+    actionsVisible,
+    previewOnly,
+    missingSource,
+    plan,
+    formatSwap: swap,
+    onFormatSwap,
+    onSwitch,
+  })
+  const gridStatus = previewOnly || notInstalled ? 'none' : deactivated ? 'deactivated' : 'installed'
+  const gridAlerts = displayStateParts(badgeEntry).flatMap((part) => {
+    if (part === 'Installed' || part === 'Deactivated' || part === 'Not installed') return []
+    return [{ text: part, tone: gridDetailTone(part), title: part }]
+  })
+  if (showRetailIcon && retail?.mode === 'trial') {
+    gridAlerts.push({
+      text: 'Trial',
+      tone: 'warn',
+      title: 'Displaay trial font. Save a token with retail access in Settings to sync the full files.',
+    })
+  }
+  if (mixedWarning) {
+    gridAlerts.push({
+      text: mixedWarning,
+      tone: 'danger',
+      title: 'OpenType and TrueType copies of this family are installed. Uninstall one format.',
+    })
+  }
+  if (mixedSummary) {
+    gridAlerts.push({ text: mixedSummary, tone: 'muted', title: mixedSummary })
+  }
   const locationBadges =
     showDestIcons || showSourceIcon || showRetailIcon ? (
       <>
@@ -387,43 +458,17 @@ export const LibraryCard = memo(function LibraryCard({
         onDragStart={startFontDrag}
         onDragEnd={onFontDragEnd}
         className={cn(
-          'group relative overflow-clip rounded-lg border transition-colors',
-            selected ? '!border-foreground/20 bg-muted/60' : 'border-border/80 hover:bg-muted/40',
-          muted && '[&>:not([data-no-marquee])]:opacity-50',
+          'group relative',
+          layout === 'grid'
+            ? 'min-w-0'
+            : cn(
+                'overflow-clip rounded-lg border transition-colors',
+                selected ? '!border-foreground/20 bg-muted/60' : 'border-border/80 hover:bg-muted/40',
+                muted && '[&>:not([data-no-marquee])]:opacity-50',
+              ),
         )}
         {...cardChrome}
       >
-        {showCorner ? (
-          <div
-            data-no-marquee=""
-            className="pointer-events-none absolute top-1.5 left-1.5 z-10 flex max-w-[calc(100%-0.75rem)] flex-col items-start gap-1 [transform:translateZ(0)]"
-          >
-            {showOverlayIcons || overlayDeactivated ? (
-              <div className="flex items-center gap-1">
-                {locationBadges}
-                {overlayDeactivated ? (
-                  <Badge tone="muted" title="Deactivated">
-                    Deactivated
-                  </Badge>
-                ) : null}
-                {layout === 'grid' && notInstalled ? (
-                  <Badge tone="muted" title="Not installed">
-                    Not installed
-                  </Badge>
-                ) : null}
-              </div>
-            ) : null}
-            {overlayMixed ? (
-              <Badge
-                tone="accent"
-                className="max-w-full truncate"
-                title="OpenType and TrueType copies of this family are installed. Uninstall one format."
-              >
-                {mixedWarning}
-              </Badge>
-            ) : null}
-          </div>
-        ) : null}
         {layout === 'text' ? (
           <>
             <div className="flex items-stretch border-b border-border/80">
@@ -521,17 +566,71 @@ export const LibraryCard = memo(function LibraryCard({
                 onClick={handleCardClick}
                 onContextMenu={skipClickAfterContextMenu}
                 onDoubleClick={onInspect}
-                className="flex w-full flex-col text-left"
+                className="flex w-full min-w-0 flex-col gap-2 text-left"
               >
-                <CyclingAaPreview
-                  faces={lockedPreview ? [restPreview] : previewFaces}
-                  rest={restPreview}
-                  active={hovered && !lockedPreview}
-                  size={previewSize}
-                  sample={previewSample}
-                  featureSettings={lockedPreview?.featureSettings}
-                />
-                <div className={previewSize < 3.25 ? 'p-2' : 'p-3'}>{identity}</div>
+                <div className="relative">
+                  <CyclingAaPreview
+                    faces={lockedPreview ? [restPreview] : previewFaces}
+                    rest={restPreview}
+                    active={hovered && !lockedPreview}
+                    size={previewSize}
+                    sample={previewSample}
+                    featureSettings={lockedPreview?.featureSettings}
+                    selected={selected}
+                    hovered={hovered || actionsVisible}
+                    muted={gridMuted}
+                  />
+                  <GridLocationIcons
+                    macos={!hideDestinations && dest.macos}
+                    adobe={!hideDestinations && dest.adobe}
+                    retail={showRetailIcon}
+                    source={showSourceIcon}
+                  />
+                  {gridDockOpen ? null : <GridStatusMark state={gridStatus} />}
+                </div>
+                <div className="flex min-w-0 flex-col gap-[3px] px-0.5">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                      <span
+                        className={cn(
+                          'min-w-0 truncate text-[13px] font-medium leading-[1.3]',
+                          gridMuted ? 'text-[var(--tile-name-muted)]' : 'text-[var(--tile-ink)]',
+                        )}
+                        title={group.familyName}
+                      >
+                        {group.familyName}
+                      </span>
+                      <FamilyTagDots definitions={tagDefinitions ?? []} appliedIds={appliedTagIds ?? []} />
+                      <FamilyRatingBadge rating={familyRating} compact />
+                    </div>
+                    <GridFormatText
+                      isVariable={group.isVariable}
+                      formats={uniqueEntryFormats(group.entries)}
+                      occupying={mixedFormats}
+                      hideFormats={hideFormats}
+                    />
+                  </div>
+                  {gridAlerts.map((alert) => (
+                    <GridDetailAlert key={alert.text} tone={alert.tone} title={alert.title}>
+                      {alert.text}
+                    </GridDetailAlert>
+                  ))}
+                  <DuplicateCopyBadges entries={group.entries} appearance="alert" />
+                  {subtitle ? (
+                    <div className="truncate text-[11px] leading-[1.3] text-[var(--tile-meta)]">{subtitle}</div>
+                  ) : null}
+                  {showSourcePath
+                    ? group.entries.map((item) => (
+                        <div
+                          key={item.id}
+                          className="truncate font-mono text-[10.5px] leading-[1.3] text-[var(--tile-path)]"
+                          title={item.sourcePath}
+                        >
+                          {item.sourcePath}
+                        </div>
+                      ))
+                    : null}
+                </div>
               </button>
             </ContextMenuTrigger>
           </PreviewRetryBoundary>
@@ -625,10 +724,11 @@ export const LibraryCard = memo(function LibraryCard({
         {!batch && !uninstallOnly && (
           <CatalogCardActions
             plan={plan}
-            previewOnly={group.entries.every((entry) => entry.previewOnly)}
+            previewOnly={previewOnly}
             missingSource={missingSource}
             busy={busy}
             visible={selected || actionsVisible}
+            appearance={layout === 'grid' ? 'soft' : 'chrome'}
             offset={showInstances}
             onInstall={onInstall}
             onReinstall={onReinstall}
@@ -645,7 +745,7 @@ export const LibraryCard = memo(function LibraryCard({
           />
         )}
       </div>
-      <ContextMenuContent>
+      <ContextMenuContent className="rounded-[10px] shadow-[0_4px_12px_rgba(0,0,0,0.1)]">
         {uninstallOnly ? (
           <ContextMenuItem disabled={busy} onSelect={onUninstall}>
             {testInstallMenuLabels()[0]}

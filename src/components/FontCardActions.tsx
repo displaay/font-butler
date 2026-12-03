@@ -31,6 +31,7 @@ export function CatalogCardActions({
   busy,
   offset,
   visible,
+  appearance = 'chrome',
   onInstall,
   onReinstall,
   onDeactivate,
@@ -49,13 +50,14 @@ export function CatalogCardActions({
   missingSource: boolean
   offset?: boolean
   visible?: boolean
+  appearance?: CardActionAppearance
 }) {
   const [formatMenuOpen, setFormatMenuOpen] = useState(false)
   if (previewOnly) {
     return (
-      <ActionDock offset={offset} visible={visible}>
+      <ActionDock offset={offset} visible={visible} appearance={appearance}>
         {missingSource && (
-          <IconAction label={forgetSourcesLabel(1, false)} disabled={busy} destructive onClick={onForget}>
+          <IconAction label={forgetSourcesLabel(1, false)} disabled={busy} destructive appearance={appearance} onClick={onForget}>
             <Trash2 />
           </IconAction>
         )}
@@ -64,44 +66,45 @@ export function CatalogCardActions({
   }
   const installLabel = installActionLabel(plan)
   return (
-    <ActionDock offset={offset} visible={visible || formatMenuOpen}>
+    <ActionDock offset={offset} visible={visible || formatMenuOpen} appearance={appearance}>
       {plan.reinstall > 0 && (
         <IconAction
           label={actionLabel('Install update', plan.reinstall, plan.reinstall > 1)}
           disabled={busy}
           warn
+          appearance={appearance}
           onClick={onReinstall}
         >
           <RefreshCw />
         </IconAction>
       )}
       {plan.install > 0 && (
-        <IconAction label={installLabel} disabled={busy} success onClick={onInstall}>
+        <IconAction label={installLabel} disabled={busy} success appearance={appearance} onClick={onInstall}>
           <CirclePlus />
         </IconAction>
       )}
       {plan.activate > 0 && (
-        <IconAction label={activateActionLabel(plan)} disabled={busy} onClick={onActivate}>
+        <IconAction label={activateActionLabel(plan)} disabled={busy} appearance={appearance} onClick={onActivate}>
           <Power />
         </IconAction>
       )}
       {(plan.activate > 0 || plan.install > 0) && onActivateUntilQuit ? (
-        <IconAction label={ACTIVATE_UNTIL_QUIT_LABEL} disabled={busy} onClick={onActivateUntilQuit}>
+        <IconAction label={ACTIVATE_UNTIL_QUIT_LABEL} disabled={busy} appearance={appearance} onClick={onActivateUntilQuit}>
           <Clock />
         </IconAction>
       ) : null}
       {formatSwap && onFormatSwap && (
-        <IconAction label={formatSwapLabel(formatSwap)} disabled={busy} onClick={onFormatSwap}>
+        <IconAction label={formatSwapLabel(formatSwap)} disabled={busy} appearance={appearance} onClick={onFormatSwap}>
           <ArrowLeftRight />
         </IconAction>
       )}
       {onSwitch && (
-        <IconAction label="Switch" disabled={busy} onClick={onSwitch}>
+        <IconAction label="Switch" disabled={busy} appearance={appearance} onClick={onSwitch}>
           <ArrowLeftRight />
         </IconAction>
       )}
       {plan.deactivate > 0 && (
-        <IconAction label={deactivateActionLabel(plan)} disabled={busy} onClick={onDeactivate}>
+        <IconAction label={deactivateActionLabel(plan)} disabled={busy} appearance={appearance} onClick={onDeactivate}>
           <PowerOff />
         </IconAction>
       )}
@@ -110,17 +113,18 @@ export function CatalogCardActions({
           <SplitUninstallIcon
             busy={busy}
             formats={formatUninstalls}
+            appearance={appearance}
             onUninstall={onUninstall}
             onUninstallFormat={onUninstallFormat}
             onOpenChange={setFormatMenuOpen}
           />
         ) : (
-          <IconAction label="Uninstall" disabled={busy} destructive onClick={onUninstall}>
+          <IconAction label="Uninstall" disabled={busy} destructive appearance={appearance} onClick={onUninstall}>
             <CircleMinus />
           </IconAction>
         ))}
       {plan.forget > 0 && (
-        <IconAction label={forgetSourcesLabel(1, false)} disabled={busy} destructive onClick={onForget}>
+        <IconAction label={forgetSourcesLabel(1, false)} disabled={busy} destructive appearance={appearance} onClick={onForget}>
           <Trash2 />
         </IconAction>
       )}
@@ -133,6 +137,7 @@ export function SystemCardActions({
   busy,
   offset,
   visible,
+  appearance = 'chrome',
   onDeactivate,
   onUninstall,
 }: {
@@ -140,34 +145,56 @@ export function SystemCardActions({
   busy: boolean
   offset?: boolean
   visible?: boolean
+  appearance?: CardActionAppearance
   onDeactivate: () => void
   onUninstall: () => void
 }) {
   if (!writable) return null
   return (
-    <ActionDock offset={offset} visible={visible}>
-      <IconAction label="Deactivate" disabled={busy} onClick={onDeactivate}>
+    <ActionDock offset={offset} visible={visible} appearance={appearance}>
+      <IconAction label="Deactivate" disabled={busy} appearance={appearance} onClick={onDeactivate}>
         <PowerOff />
       </IconAction>
-      <IconAction label="Uninstall" disabled={busy} destructive onClick={onUninstall}>
+      <IconAction label="Uninstall" disabled={busy} destructive appearance={appearance} onClick={onUninstall}>
         <CircleMinus />
       </IconAction>
     </ActionDock>
   )
 }
 
+type CardActionAppearance = 'chrome' | 'soft'
+
 const destructiveIconClass =
   'bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-500/20 dark:text-red-400 dark:hover:bg-red-500/30'
+
+const softIconClass = {
+  neutral:
+    'rounded-[7px] bg-white text-[#52525B] shadow-[0_1px_2px_rgba(0,0,0,0.08)] hover:bg-[#F4F4F5] dark:bg-[#2A2A2E] dark:text-[#E4E4E7] dark:shadow-[0_1px_2px_rgba(0,0,0,0.45)] dark:hover:bg-[#3F3F46]',
+  success:
+    'rounded-[7px] bg-[#ECFDF5] text-[#047857] hover:bg-[#D1FAE5] dark:bg-[#052E24] dark:text-[#6EE7B7] dark:hover:bg-[#064E3B]',
+  warn:
+    'rounded-[7px] bg-[#FFFBEB] text-[#92400E] hover:bg-[#FEF3C7] dark:bg-[#451A03] dark:text-[#FCD34D] dark:hover:bg-[#78350F]',
+  danger:
+    'rounded-[7px] bg-[#FEF2F2] text-[#B91C1C] hover:bg-[#FEE2E2] dark:bg-[#450A0A] dark:text-[#FCA5A5] dark:hover:bg-[#7F1D1D]',
+} as const
+
+const softFocusClass =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--tile)]'
+
+const softFocusInsetClass =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--tile-ring)]'
 
 function SplitUninstallIcon({
   busy,
   formats,
+  appearance = 'chrome',
   onUninstall,
   onUninstallFormat,
   onOpenChange,
 }: {
   busy: boolean
   formats: string[]
+  appearance?: CardActionAppearance
   onUninstall: () => void
   onUninstallFormat: (format: string) => void
   onOpenChange?: (open: boolean) => void
@@ -214,18 +241,36 @@ function SplitUninstallIcon({
     }
   }, [open])
 
-  const iconButton =
-    'inline-flex items-center justify-center outline-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3.5'
+  const soft = appearance === 'soft'
+  const iconButton = cn(
+    'inline-flex items-center justify-center outline-none disabled:pointer-events-none [&_svg]:size-3.5',
+    soft ? '' : 'disabled:opacity-50',
+  )
 
   return (
-    <div ref={rootRef} data-keep-selection="" className="inline-flex">
+    <div
+      ref={rootRef}
+      data-keep-selection=""
+      className={cn(
+        'inline-flex',
+        soft &&
+          'overflow-hidden rounded-[7px] shadow-[0_1px_2px_rgba(0,0,0,0.08)] dark:shadow-[0_1px_2px_rgba(0,0,0,0.45)]',
+        soft && busy && 'opacity-50',
+      )}
+    >
       <Tooltip>
         <TooltipTrigger asChild>
           <button
             type="button"
             disabled={busy}
             aria-label="Uninstall"
-            className={cn(iconButton, 'size-7 rounded-l-md rounded-r-none', destructiveIconClass)}
+            className={cn(
+              iconButton,
+              'size-7',
+              soft
+                ? cn('rounded-none bg-[#FEF2F2] text-[#B91C1C] dark:bg-[#450A0A] dark:text-[#FCA5A5]', softFocusInsetClass)
+                : cn('rounded-l-md rounded-r-none', destructiveIconClass),
+            )}
             onClick={(event) => {
               event.preventDefault()
               event.stopPropagation()
@@ -250,8 +295,13 @@ function SplitUninstallIcon({
             aria-label="Uninstall format"
             className={cn(
               iconButton,
-              destructiveIconClass,
-              'h-7 w-4 rounded-l-none rounded-r-md border-l !border-red-200/70 [&_svg]:size-3 dark:!border-red-500/20',
+              'h-7 w-4 [&_svg]:size-3',
+              soft
+                ? cn(
+                    'rounded-none bg-[#FEE2E2] text-[#B91C1C] dark:bg-[#7F1D1D] dark:text-[#FCA5A5]',
+                    softFocusInsetClass,
+                  )
+                : cn(destructiveIconClass, 'rounded-l-none rounded-r-md border-l !border-red-200/70 dark:!border-red-500/20'),
             )}
             onClick={(event) => {
               event.preventDefault()
@@ -303,17 +353,20 @@ function ActionDock({
   children,
   offset,
   visible,
+  appearance = 'chrome',
 }: {
   children: ReactNode
   offset?: boolean
   visible?: boolean
+  appearance?: CardActionAppearance
 }) {
   return (
     <div
       data-no-marquee=""
+      data-action-dock={appearance}
       className={cn(
-        'absolute top-1.5 z-10 flex gap-0.5 transition-opacity [transform:translateZ(0)]',
-        offset ? 'right-11' : 'right-1.5',
+        'absolute z-10 flex gap-0.5 transition-opacity [transform:translateZ(0)]',
+        appearance === 'soft' ? 'top-2 right-2' : cn('top-1.5', offset ? 'right-11' : 'right-1.5'),
         visible
           ? 'opacity-100'
           : 'pointer-events-none opacity-0',
@@ -330,6 +383,7 @@ function IconAction({
   destructive,
   success,
   warn,
+  appearance = 'chrome',
   onClick,
   children,
 }: {
@@ -338,9 +392,11 @@ function IconAction({
   destructive?: boolean
   success?: boolean
   warn?: boolean
+  appearance?: CardActionAppearance
   onClick: () => void
   children: ReactNode
 }) {
+  const tone = destructive ? 'danger' : warn ? 'warn' : success ? 'success' : 'neutral'
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -349,14 +405,19 @@ function IconAction({
           disabled={disabled}
           aria-label={label}
           className={cn(
-            'inline-flex size-7 items-center justify-center rounded-md outline-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3.5',
-            destructive
-              ? 'bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-500/20 dark:text-red-400 dark:hover:bg-red-500/30'
-              : warn
-                ? 'bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-400 dark:hover:bg-amber-900'
-                : success
-                  ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-400 dark:hover:bg-emerald-500/30'
-                  : 'border bg-card hover:bg-muted',
+            'inline-flex size-7 items-center justify-center outline-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3.5',
+            appearance === 'soft'
+              ? cn(softIconClass[tone], softFocusClass)
+              : cn(
+                  'rounded-md',
+                  tone === 'danger'
+                    ? destructiveIconClass
+                    : tone === 'warn'
+                      ? 'bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-950 dark:text-amber-400 dark:hover:bg-amber-900'
+                      : tone === 'success'
+                        ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-400 dark:hover:bg-emerald-500/30'
+                        : 'border bg-card hover:bg-muted',
+                ),
           )}
           onClick={(event) => {
             event.preventDefault()
