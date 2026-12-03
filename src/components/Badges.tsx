@@ -139,7 +139,7 @@ export function GridStatusMark({ state }: { state: 'installed' | 'deactivated' |
         role="img"
         aria-label="Deactivated"
         title="Deactivated"
-        className="pointer-events-none absolute top-[11.5px] right-3 z-10 size-[7px] rounded-full shadow-[inset_0_0_0_1.25px_var(--tile-status-ring)]"
+        className="pointer-events-none absolute top-[11.5px] right-3 z-10 size-[7px] rounded-full shadow-[inset_0_0_0_1.5px_var(--tile-status-ring)]"
       />
     )
   }

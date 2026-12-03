@@ -1,4 +1,8 @@
-import type { CatalogEntry, SystemFace, ViewLayout } from './types'
+import { mixedFormatWarning, occupyingFormats } from './formats'
+import { familyBadgeEntry, familyStatusSummary, hasRetailSyncedSource } from './group'
+import { displayStateParts } from './state'
+import type { CatalogEntry, FamilyGroup, SystemFace, ViewLayout } from './types'
+import type { RetailSyncView } from '../../shared/retail.ts'
 
 export const LIBRARY_GRID_GAP_REM = 1.25
 export const LIBRARY_LIST_GAP_REM = 0.5
@@ -62,6 +66,78 @@ export function libraryGridRowHeightPx(
   const metaBlock = 8 + 17
   const detailLine = 3 + 14
   return tile + metaBlock + Math.max(0, extraLines) * detailLine
+}
+
+const GRID_INSTALL_STATE_LINES = new Set(['Installed', 'Deactivated', 'Not installed'])
+
+/** Detail lines under a library soft tile: alerts, duplicate copies, subtitle, source paths. */
+export function catalogGridExtraLines(
+  group: FamilyGroup,
+  options: { retail?: RetailSyncView | null; subtitle: boolean; showSourcePath: boolean },
+): number {
+  let lines = 0
+  for (const part of displayStateParts(familyBadgeEntry(group))) {
+    if (!GRID_INSTALL_STATE_LINES.has(part)) lines += 1
+  }
+  if (hasRetailSyncedSource(group, options.retail) && options.retail?.mode === 'trial') lines += 1
+  if (mixedFormatWarning(occupyingFormats(group.entries))) lines += 1
+  if (familyStatusSummary(group)) lines += 1
+  const copies = new Set<string>()
+  for (const entry of group.entries) {
+    if ((entry.status === 'installed' || entry.status === 'outdated') && entry.activationWarning) {
+      copies.add(entry.activationWarning)
+    }
+  }
+  lines += copies.size
+  if (options.subtitle) lines += 1
+  if (options.showSourcePath) lines += group.entries.length
+  return lines
+}
+
+/** Detail lines under a system soft tile: the System mark, instance count, and one path. */
+export function systemGridExtraLines(
+  group: { protected: boolean },
+  options: { subtitle: boolean; showSourcePath: boolean },
+): number {
+  let lines = 0
+  if (group.protected) lines += 1
+  if (options.subtitle) lines += 1
+  if (options.showSourcePath) lines += 1
+  return lines
+}
+
+/** Cache key for measured card heights. Changes when the row structure changes. */
+export function libraryCardMeasureEpoch(input: {
+  layout: ViewLayout
+  columns: number
+  previewSize: number
+  extraLines: number
+  sampleLines: number
+}): string {
+  return [input.layout, input.columns, input.previewSize, input.extraLines, input.sampleLines].join('|')
+}
+
+/**
+ * Keep measured card heights after their rows unmount. `reset` drops the cache
+ * when layout, columns, or view options change; keys that left the list are dropped.
+ */
+export function retainMeasuredCardHeights(
+  retained: ReadonlyMap<string, number>,
+  keys: readonly string[],
+  mounted: ReadonlyMap<string, number>,
+  reset: boolean,
+): Map<string, number> {
+  const live = new Set(keys)
+  const next = new Map<string, number>()
+  if (!reset) {
+    for (const [key, height] of retained) {
+      if (live.has(key) && height > 0) next.set(key, height)
+    }
+  }
+  for (const [key, height] of mounted) {
+    if (live.has(key) && height > 0) next.set(key, height)
+  }
+  return next
 }
 
 export function libraryListRowHeightPx(rootFontSize: number, extraLines = 0): number {
@@ -241,14 +317,15 @@ export function libraryWindowPads(options: {
 }
 
 export function applyMeasuredCardHeights(
-  keys: string[],
-  estimated: number,
+  keys: readonly string[],
+  estimated: number | readonly number[],
   measured: ReadonlyMap<string, number> = new Map(),
 ): number[] {
-  const fallback = Math.max(0, estimated)
-  return keys.map((key) => {
+  return keys.map((key, index) => {
     const height = measured.get(key)
-    return Number.isFinite(height) && (height as number) > 0 ? (height as number) : fallback
+    if (Number.isFinite(height) && (height as number) > 0) return height as number
+    const fallback = typeof estimated === 'number' ? estimated : (estimated[index] ?? 0)
+    return Math.max(0, fallback)
   })
 }
 

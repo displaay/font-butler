@@ -115,11 +115,17 @@ export function gridDetailTone(text: string): 'warn' | 'danger' | 'muted' {
     text.includes('unreadable') ||
     text.includes('missing') ||
     text.includes('Preview') ||
-    text.toLowerCase().includes('installed')
+    isMixedFormatConflict(text)
   ) {
     return 'danger'
   }
   return 'muted'
+}
+
+/** Duplicate-format alerts only. "Not installed" and "2 of 5 installed" are not conflicts. */
+function isMixedFormatConflict(text: string): boolean {
+  if (text === 'Multiple formats installed') return true
+  return /^[A-Z0-9]+ and [A-Z0-9]+ installed$/.test(text)
 }
 
 export function needsLocateSource(entry: CatalogEntry): boolean {

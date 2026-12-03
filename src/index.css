@@ -61,12 +61,12 @@
   --tile-name-muted: #71717a;
   --tile-icon: #9ca3af;
   --tile-label: #71717a;
-  --tile-format: #9ca3af;
-  --tile-format-dim: #d4d4d8;
+  --tile-format: #71717a;
+  --tile-format-dim: #8b8b94;
   --tile-format-sep: #c4c4ca;
   --tile-meta: #9ca3af;
   --tile-path: #a1a1aa;
-  --tile-status-ring: #a1a1aa;
+  --tile-status-ring: #71717a;
 }
 
 .dark {
@@ -101,7 +101,7 @@
   --tile-icon: #a1a1aa;
   --tile-label: #a1a1aa;
   --tile-format: #a1a1aa;
-  --tile-format-dim: #52525b;
+  --tile-format-dim: #8a8a93;
   --tile-format-sep: #3f3f46;
   --tile-meta: #a1a1aa;
   --tile-path: #8e8e93;

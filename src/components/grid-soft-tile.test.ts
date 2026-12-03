@@ -323,6 +323,9 @@ test('selection opens the soft action dock and hides the status dot', async () =
     assert.match(uninstall.className, /bg-\[#FEF2F2\]/)
     assert.match(deactivate.className, /bg-white/)
     assert.match(deactivate.className, /shadow-/)
+    assert.match(deactivate.className, /focus-visible:ring-2/)
+    assert.match(deactivate.className, /focus-visible:ring-\[var\(--tile-ring\)\]/)
+    assert.match(uninstall.className, /focus-visible:ring-2/)
     assert.match(host.querySelector('[data-action-dock="soft"]')?.className ?? '', /opacity-100/)
   } finally {
     await unmount()
@@ -376,6 +379,8 @@ test('mixed formats use a split uninstall and dim the format that is not install
     const chevron = host.querySelector('[aria-label="Uninstall format"]') as HTMLButtonElement
     assert.match(chevron.className, /w-4/)
     assert.match(chevron.className, /bg-\[#FEE2E2\]/)
+    assert.match(chevron.className, /focus-visible:ring-inset/)
+    assert.match(chevron.className, /focus-visible:ring-\[var\(--tile-ring\)\]/)
     assert.equal(host.textContent?.includes('OTF and TTF installed'), true)
     const alert = [...host.querySelectorAll('span')].find((node) => node.textContent?.trim() === 'OTF and TTF installed')
     assert.match(alert?.className ?? '', /text-\[#B91C1C\]/)

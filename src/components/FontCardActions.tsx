@@ -178,6 +178,12 @@ const softIconClass = {
     'rounded-[7px] bg-[#FEF2F2] text-[#B91C1C] hover:bg-[#FEE2E2] dark:bg-[#450A0A] dark:text-[#FCA5A5] dark:hover:bg-[#7F1D1D]',
 } as const
 
+const softFocusClass =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--tile)]'
+
+const softFocusInsetClass =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--tile-ring)]'
+
 function SplitUninstallIcon({
   busy,
   formats,
@@ -261,7 +267,9 @@ function SplitUninstallIcon({
             className={cn(
               iconButton,
               'size-7',
-              soft ? 'rounded-none bg-[#FEF2F2] text-[#B91C1C] dark:bg-[#450A0A] dark:text-[#FCA5A5]' : cn('rounded-l-md rounded-r-none', destructiveIconClass),
+              soft
+                ? cn('rounded-none bg-[#FEF2F2] text-[#B91C1C] dark:bg-[#450A0A] dark:text-[#FCA5A5]', softFocusInsetClass)
+                : cn('rounded-l-md rounded-r-none', destructiveIconClass),
             )}
             onClick={(event) => {
               event.preventDefault()
@@ -289,7 +297,10 @@ function SplitUninstallIcon({
               iconButton,
               'h-7 w-4 [&_svg]:size-3',
               soft
-                ? 'rounded-none bg-[#FEE2E2] text-[#B91C1C] dark:bg-[#7F1D1D] dark:text-[#FCA5A5]'
+                ? cn(
+                    'rounded-none bg-[#FEE2E2] text-[#B91C1C] dark:bg-[#7F1D1D] dark:text-[#FCA5A5]',
+                    softFocusInsetClass,
+                  )
                 : cn(destructiveIconClass, 'rounded-l-none rounded-r-md border-l !border-red-200/70 dark:!border-red-500/20'),
             )}
             onClick={(event) => {
@@ -396,7 +407,7 @@ function IconAction({
           className={cn(
             'inline-flex size-7 items-center justify-center outline-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3.5',
             appearance === 'soft'
-              ? softIconClass[tone]
+              ? cn(softIconClass[tone], softFocusClass)
               : cn(
                   'rounded-md',
                   tone === 'danger'
