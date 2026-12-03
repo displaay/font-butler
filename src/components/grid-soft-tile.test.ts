@@ -560,6 +560,52 @@ test('hover and selection mark a list row hot so adjacent hairlines can hide', a
   }
 })
 
+test('list and system specimens keep the coverage-aware sample', () => {
+  const library = readFileSync(new URL('./LibraryCard.tsx', import.meta.url), 'utf8')
+  const system = readFileSync(new URL('./SystemCard.tsx', import.meta.url), 'utf8')
+  assert.equal(library.includes('sample="Aa"'), false)
+  assert.equal(system.includes('sample="Aa"'), false)
+  assert.match(library, /chrome="bare"[\s\S]{0,500}sample=\{previewSample\}/)
+  assert.match(system, /chrome="bare"[\s\S]{0,500}sample=\{previewSample\}/)
+})
+
+test('text view keeps a duplicate-copy warning when it is the only detail', async () => {
+  const family = installedFamily()
+  family.entries[0]!.activationWarning = 'Two copies of Regular are active'
+  const { host, unmount } = await mount(
+    createElement(LibraryCard, libraryProps(family, 'text', { showSourcePath: false })),
+  )
+  try {
+    assert.match(host.textContent ?? '', /Two copies/)
+  } finally {
+    await unmount()
+  }
+})
+
+test('expanded variable instances use the owning font status', async () => {
+  const variable = face('Recoleta')
+  variable.isVariable = true
+  variable.instanceCount = 2
+  variable.instanceNames = ['Light', 'Bold']
+  const family = group(
+    [entry({ id: 'reco', familyName: 'Recoleta', status: 'deactivated', disabledPath: '/Library/Fonts/Recoleta.ttf.disabled', faces: [variable] })],
+    { isVariable: true, instanceCount: 2, status: 'deactivated' },
+  )
+  const { host, unmount } = await mount(createElement(LibraryCard, libraryProps(family, 'list')))
+  try {
+    const card = host.querySelector('[data-family-key="Recoleta"]') as HTMLElement
+    assert.equal(card.querySelectorAll('[aria-label="Installed"]').length, 0)
+    await act(async () => {
+      card.querySelector<HTMLButtonElement>('[aria-label="Show instances"]')?.click()
+    })
+    const dots = [...card.querySelectorAll('[aria-label="Deactivated"]')]
+    assert.equal(dots.length, 3)
+    assert.equal(card.querySelector('[aria-label="Installed"]'), null)
+  } finally {
+    await unmount()
+  }
+})
+
 test('text preview is a flat specimen band with editable sample text', async () => {
   const family = installedFamily()
   const { host, unmount } = await mount(

@@ -345,7 +345,7 @@ export const SystemCard = memo(function SystemCard({
                         italic={lockedPreview?.italic ?? face.italic}
                         variation={lockedPreview?.variation}
                         featureSettings={lockedPreview?.featureSettings}
-                        sample="Aa"
+                        sample={previewSample}
                       />
                       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                         <span className={rowNameClass} title={group.familyName}>

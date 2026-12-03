@@ -144,9 +144,9 @@ const styleRowFocus =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--background)]'
 
 function styleStatus(state: InstanceRow['installState']): 'installed' | 'deactivated' | 'idle' {
+  if (state === 'installed') return 'installed'
   if (state === 'deactivated') return 'deactivated'
-  if (state === 'uninstalled') return 'idle'
-  return 'installed'
+  return 'idle'
 }
 
 export function InstanceList({

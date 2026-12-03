@@ -394,6 +394,9 @@ export const LibraryCard = memo(function LibraryCard({
         : 'text-[var(--row-ink)]',
   )
   const rowAlerts = gridAlerts.filter((alert) => alert.text !== 'Update available')
+  const duplicateCopyWarning = group.entries.some(
+    (entry) => (entry.status === 'installed' || entry.status === 'outdated') && entry.activationWarning,
+  )
   const showUpdate = gridAlerts.some((alert) => alert.text === 'Update available')
   const formats = uniqueEntryFormats(group.entries)
   const textPad = `${libraryTextBandPadRem(previewSize)}rem`
@@ -540,7 +543,7 @@ export const LibraryCard = memo(function LibraryCard({
               <RowActionCluster hot={rowHot} indicators={rowIndicators} actions={rowActions} />
               {showInstances ? <RowExpandButton expanded={expanded} onClick={toggleExpanded} /> : null}
             </div>
-            {(rowAlerts.length > 0 || showSourcePath) && (
+            {(rowAlerts.length > 0 || duplicateCopyWarning || showSourcePath) && (
               <div className="flex min-w-0 flex-col gap-0.5 pl-5">{rowDetails}</div>
             )}
             <div className={cn('min-w-0', rowMuted ? 'text-[var(--row-ink-muted)]' : 'text-[var(--row-ink)]')}>
@@ -676,7 +679,7 @@ export const LibraryCard = memo(function LibraryCard({
                     italic={lockedPreview?.italic ?? previewItalic}
                     variation={lockedPreview?.variation}
                     featureSettings={lockedPreview?.featureSettings}
-                    sample="Aa"
+                    sample={previewSample}
                     wait={entryHasPreviewFile(preview)}
                   />
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
