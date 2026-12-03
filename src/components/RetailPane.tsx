@@ -917,9 +917,8 @@ export function RetailPane({
                             : 'Turn sync on to load the font list. Nothing is downloaded until you Sync or turn a family on.'
                   }
                   extra={
-                    lastError || blocked.length > 0 || (status?.skipped.length ?? 0) > 0 ? (
+                    blocked.length > 0 || (status?.skipped.length ?? 0) > 0 ? (
                       <div className="space-y-1 text-[12px] leading-[1.45]">
-                        {lastError ? <p className="text-destructive">{lastError}</p> : null}
                         {blocked.length > 0 ? (
                           <p className="text-[#71717A] dark:text-[#a1a1aa]">
                             {blocked.length === 1 ? '1 file needs attention' : `${blocked.length} files need attention`}
@@ -1114,6 +1113,11 @@ export function RetailPane({
           ) : (
             <SettingsRow label="Worker address" description={syncOffNote} />
           )
+        ) : null}
+        {lastError ? (
+          <p className="py-3 text-[13px] leading-5 text-destructive" role="alert">
+            {lastError}
+          </p>
         ) : null}
         {retailDialogs}
       </>

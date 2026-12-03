@@ -212,3 +212,120 @@ test('settings dialog renders each subcategory and keeps its controls', async ()
     await dom.happyDOM.close()
   }
 })
+
+test('a retail failure stays visible on Access, Catalog, and Displaay', async () => {
+  const dom = new Window({
+    url: 'http://127.0.0.1:43181/',
+    settings: {
+      disableJavaScriptEvaluation: true,
+      disableJavaScriptFileLoading: true,
+      disableCSSFileLoading: true,
+    },
+  })
+  const view = dom as unknown as Window & typeof globalThis
+  const keepNodeBuiltins = new Set(['AbortController', 'AbortSignal', 'Array', 'Date', 'Error', 'Function', 'JSON', 'Map', 'Math', 'Number', 'Object', 'Promise', 'RegExp', 'Set', 'String', 'Symbol', 'URL', 'URLSearchParams', 'WeakMap', 'WeakSet'])
+  for (const key of new Set([
+    ...Object.getOwnPropertyNames(view),
+    ...Object.getOwnPropertyNames(Object.getPrototypeOf(view)),
+  ])) {
+    if (!/^[A-Z]/.test(key) || keepNodeBuiltins.has(key)) continue
+    try {
+      ;(globalThis as Record<string, unknown>)[key] = (view as unknown as Record<string, unknown>)[key]
+    } catch {
+      // Some window accessors are not writable from Node.
+    }
+  }
+  globalThis.window = view
+  globalThis.document = view.document
+  globalThis.getComputedStyle = view.getComputedStyle.bind(view)
+  globalThis.requestAnimationFrame = view.requestAnimationFrame.bind(view)
+  globalThis.cancelAnimationFrame = view.cancelAnimationFrame.bind(view)
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  globalThis.fetch = async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('/api/bootstrap')) return jsonResponse({ token: 'test-token' })
+    if (url.includes('/api/retail/configure')) return jsonResponse({ error: 'Token was rejected' }, 400)
+    return jsonResponse({ error: `unexpected ${url}` }, 404)
+  }
+
+  const { createElement, act } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { RetailPane } = await import('./RetailPane.tsx')
+
+  const retailStatus = {
+    enabled: true,
+    autoCheckMinutes: 60,
+    autoInstallUpdates: true,
+    configured: true,
+    hasToken: false,
+    mode: 'trial' as const,
+    workerBaseUrl: 'https://w.displaay.net',
+    checkedAt: '2026-01-01T00:00:00.000Z',
+    syncedAt: null,
+    pending: 0,
+    drift: [],
+    skipped: [],
+    error: null,
+    fonts: [],
+    disabledGlyphsFiles: [],
+    familyFormats: {},
+    collisions: [],
+    incomplete: false,
+    progress: null,
+    eulaConsentVersion: null,
+    eulaConsentAt: null,
+  }
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  const root = createRoot(host)
+  let section: 'access' | 'catalog' | 'displaay' = 'access'
+  function render() {
+    root.render(
+      createElement(RetailPane, {
+        section,
+        status: retailStatus,
+        busy: false,
+        onStatus: () => {},
+      }),
+    )
+  }
+  try {
+    await act(async () => {
+      render()
+    })
+    const input = document.querySelector<HTMLInputElement>('input[placeholder="Retail token"]')
+    assert.ok(input, 'worker token field')
+    const setter = Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, 'value')?.set
+    await act(async () => {
+      setter?.call(input, 'secret-token')
+      input.dispatchEvent(new view.InputEvent('input', { bubbles: true }))
+    })
+    const save = [...document.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Save')
+    assert.ok(save instanceof view.HTMLButtonElement, 'save token button')
+    assert.equal(save.disabled, false)
+    await act(async () => {
+      save.click()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    assert.match(document.body.textContent ?? '', /Token was rejected/)
+
+    section = 'catalog'
+    await act(async () => {
+      render()
+    })
+    assert.match(document.body.textContent ?? '', /Token was rejected/)
+
+    section = 'displaay'
+    await act(async () => {
+      render()
+    })
+    assert.equal(document.querySelectorAll('[role="alert"]').length, 1)
+    assert.match(document.body.textContent ?? '', /Token was rejected/)
+  } finally {
+    await act(async () => {
+      root.unmount()
+    })
+    host.remove()
+    await dom.happyDOM.close()
+  }
+})
