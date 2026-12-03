@@ -1,13 +1,14 @@
 import { memo, useMemo, useRef, useState, type MouseEvent } from 'react'
-import { ChevronDown, FolderOpen } from 'lucide-react'
+import { FolderOpen } from 'lucide-react'
 import { AaPreview, CyclingAaPreview, PreviewRetryBoundary } from '@/components/AaPreview'
-import { GridDetailAlert, GridFormatText, GridStatusMark, NameWithFormatTags } from '@/components/Badges'
+import { GridDetailAlert, GridFormatText, GridStatusMark, RowStatusDot, type RowStatus } from '@/components/Badges'
+import { RowActionCluster, RowExpandButton, RowIndicators } from '@/components/LibraryBand'
+import { libraryTextBandPadRem } from '@/lib/libraryWindow'
 import { SystemMenuItems } from '@/components/BatchActions'
 import { SystemCardActions } from '@/components/FontCardActions'
 import { systemFontFamily } from '@/components/FontFaceStyles'
 import { TextSampleField } from '@/components/TextSampleField'
 import { InstanceList } from '@/components/InstanceList'
-import { Badge } from '@/components/ui/badge'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -139,103 +140,109 @@ export const SystemCard = memo(function SystemCard({
     }, 400)
   }
 
-  const metadata = (
-    <>
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <NameWithFormatTags
-          name={group.familyName}
-          isVariable={group.isVariable}
-          formats={formats}
-          selected={selected}
-          hideFormats={hideFormats}
-        />
-        {group.protected && <Badge>System</Badge>}
-      </div>
-      {showInstanceCounts ? (
-        <div className="mt-0.5 text-xs text-muted-foreground">
-          {group.instanceCount} {group.instanceCount === 1 ? 'instance' : 'instances'}
-        </div>
-      ) : null}
-      {showSourcePath && (
-        <div
-          className="mt-1 truncate font-mono text-[11px] text-muted-foreground/90"
-          title={face.path}
-        >
-          {face.path}
-        </div>
-      )}
-    </>
+  const rowLayout = layout === 'list' || layout === 'text'
+  const rowHot = selected || actionsVisible
+  const rowStatus: RowStatus = group.protected ? 'none' : muted ? 'deactivated' : 'installed'
+  const textPad = `${libraryTextBandPadRem(previewSize)}rem`
+  const rowNameClass = cn(
+    'min-w-0 truncate font-medium',
+    layout === 'text' ? 'text-[12px] leading-[1.3]' : 'text-[14px] leading-[1.25]',
+    muted
+      ? 'text-[var(--row-ink-muted)]'
+      : layout === 'text'
+        ? 'text-[var(--row-meta)]'
+        : 'text-[var(--row-ink)]',
   )
+  const rowMeta = (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-1 text-[12px] leading-[1.3] text-[var(--row-meta)]">
+      {countLabel ? <span className="truncate">{countLabel}</span> : null}
+      <GridFormatText isVariable={group.isVariable} formats={formats} occupying={occupying} hideFormats={hideFormats} />
+    </div>
+  )
+  const rowIndicators = <RowIndicators system={group.protected} />
+  function toggleExpanded(event: MouseEvent) {
+    event.stopPropagation()
+    setExpanded((value) => !value)
+  }
+  const rowActions = !batch ? (
+    <SystemCardActions
+      writable={group.writable}
+      busy={busy}
+      visible
+      appearance="row"
+      onDeactivate={onDeactivate}
+      onUninstall={onUninstall}
+    />
+  ) : null
 
   return (
+    <div
+      data-family-key={group.familyName}
+      data-library-band={rowLayout ? '' : undefined}
+      data-row-hot={rowLayout ? (rowHot ? 'true' : 'false') : undefined}
+      className={cn('group relative', layout === 'grid' ? 'min-w-0' : 'library-band')}
+      {...cardChrome}
+    >
+      {rowLayout ? <div data-row-divider="" className="library-row-divider" /> : null}
     <ContextMenu
       onOpenChange={(open) => {
         if (open) skipClickAfterContextMenu()
         onContextMenuOpenChange(open)
       }}
     >
-      <ContextMenuTrigger asChild>
+      {layout === 'text' ? (
         <div
-          data-family-key={group.familyName}
           className={cn(
-            'group relative',
-            layout === 'grid'
-              ? 'min-w-0'
-              : cn(
-                  'overflow-clip rounded-lg border transition-colors',
-                  selected ? '!border-foreground/20 bg-muted/60' : 'border-border/80 hover:bg-muted/40',
-                  muted && '[&>:not([data-no-marquee])]:opacity-50',
-                ),
+            'flex flex-col gap-2 rounded-[10px] px-3',
+            selected ? 'bg-[var(--row-selected)]' : 'hover:bg-[var(--row-hover)] focus-within:bg-[var(--row-hover)]',
           )}
-          {...cardChrome}
+          style={{ paddingTop: textPad, paddingBottom: textPad }}
         >
-          {layout === 'text' ? (
-            <>
-              <div className="flex items-stretch border-b border-border/80">
-                <button
-                  type="button"
-                  onClick={handleCardClick}
-                  onContextMenu={skipClickAfterContextMenu}
-                  onDoubleClick={onInspect}
-                  className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left"
-                >
-                  <div className="min-w-0 flex-1">{metadata}</div>
-                </button>
-                {showInstances && (
-                  <button
-                    type="button"
-                    data-no-marquee=""
-                    aria-expanded={expanded}
-                    aria-label={expanded ? 'Hide instances' : 'Show instances'}
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      setExpanded((value) => !value)
-                    }}
-                    className="flex w-10 shrink-0 items-center justify-center text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                  >
-                    <ChevronDown
-                      className={cn('size-4 transition-transform', expanded && 'rotate-180')}
-                    />
-                  </button>
-                )}
-              </div>
-              <div className="min-w-0">
-                <TextSampleField
-                  label={group.familyName}
-                  lang={sampleLanguage}
-                  family={previewFamily}
-                  weight={lockedPreview?.weight ?? face.weight}
-                  italic={lockedPreview?.italic ?? face.italic}
-                  variation={lockedPreview?.variation}
-                  featureSettings={lockedPreview?.featureSettings}
-                  size={previewSize}
-                  value={sampleText}
-                  onChange={(value) => onSampleTextChange?.(value)}
-                />
-              </div>
-              {expanded && showInstances && <InstanceList rows={instances} />}
-            </>
-          ) : layout === 'grid' ? (
+          <div className="flex items-center gap-2">
+            <ContextMenuTrigger asChild>
+              <button
+                type="button"
+                data-row-menu-trigger=""
+                onClick={handleCardClick}
+                onContextMenu={skipClickAfterContextMenu}
+                onDoubleClick={onInspect}
+                className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-1"
+              >
+                {rowStatus === 'none' ? null : <RowStatusDot state={rowStatus} />}
+                <span className={rowNameClass} title={group.familyName}>
+                  {group.familyName}
+                </span>
+                {rowMeta}
+              </button>
+            </ContextMenuTrigger>
+            <RowActionCluster hot={rowHot} indicators={rowIndicators} actions={rowActions} />
+            {showInstances ? <RowExpandButton expanded={expanded} onClick={toggleExpanded} /> : null}
+          </div>
+          {showSourcePath ? (
+            <div className="truncate pl-5 font-mono text-[11px] leading-[1.3] text-[var(--tile-path)]" title={face.path}>
+              {face.path}
+            </div>
+          ) : null}
+          <div className={cn('min-w-0', muted ? 'text-[var(--row-ink-muted)]' : 'text-[var(--row-ink)]')}>
+            <TextSampleField
+              label={group.familyName}
+              lang={sampleLanguage}
+              family={previewFamily}
+              weight={lockedPreview?.weight ?? face.weight}
+              italic={lockedPreview?.italic ?? face.italic}
+              variation={lockedPreview?.variation}
+              featureSettings={lockedPreview?.featureSettings}
+              size={previewSize}
+              value={sampleText}
+              onChange={(value) => onSampleTextChange?.(value)}
+              flush
+            />
+          </div>
+          {expanded && showInstances && <InstanceList variant="family" inset="text" rows={instances} />}
+        </div>
+      ) : layout === 'grid' ? (
+      <ContextMenuTrigger asChild>
+        <div>
             <PreviewRetryBoundary>
               <button
                 type="button"
@@ -295,62 +302,73 @@ export const SystemCard = memo(function SystemCard({
                 </div>
               </button>
             </PreviewRetryBoundary>
-          ) : (
-            <>
-              <div className="flex items-stretch">
-                <PreviewRetryBoundary>
-                  <button
-                    type="button"
-                    onClick={handleCardClick}
-                    onContextMenu={skipClickAfterContextMenu}
-                    onDoubleClick={onInspect}
-                    className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left"
-                  >
-                    <AaPreview
-                      family={previewFamily}
-                      weight={lockedPreview?.weight ?? face.weight}
-                      italic={lockedPreview?.italic ?? face.italic}
-                      variation={lockedPreview?.variation}
-                      featureSettings={lockedPreview?.featureSettings}
-                      sample={previewSample}
-                    />
-                    <div className="min-w-0 flex-1">{metadata}</div>
-                  </button>
-                </PreviewRetryBoundary>
-                {showInstances && (
-                  <button
-                    type="button"
-                    data-no-marquee=""
-                    aria-expanded={expanded}
-                    aria-label={expanded ? 'Hide instances' : 'Show instances'}
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      setExpanded((value) => !value)
-                    }}
-                    className="flex w-10 shrink-0 items-center justify-center text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                  >
-                    <ChevronDown
-                      className={cn('size-4 transition-transform', expanded && 'rotate-180')}
-                    />
-                  </button>
-                )}
-              </div>
-              {expanded && showInstances && <InstanceList rows={instances} />}
-            </>
-          )}
           {!batch && (
             <SystemCardActions
               writable={group.writable}
               busy={busy}
               visible={selected || actionsVisible}
-              appearance={layout === 'grid' ? 'soft' : 'chrome'}
-              offset={showInstances}
+              appearance="soft"
               onDeactivate={onDeactivate}
               onUninstall={onUninstall}
             />
           )}
         </div>
       </ContextMenuTrigger>
+          ) : (
+            <div
+              className={cn(
+                'rounded-[8px]',
+                selected ? 'bg-[var(--row-selected)]' : 'hover:bg-[var(--row-hover)] focus-within:bg-[var(--row-hover)]',
+              )}
+            >
+              <div className="flex min-h-14 items-center gap-3.5 px-3">
+                <PreviewRetryBoundary>
+                  <ContextMenuTrigger asChild>
+                    <button
+                      type="button"
+                      data-row-menu-trigger=""
+                      onClick={handleCardClick}
+                      onContextMenu={skipClickAfterContextMenu}
+                      onDoubleClick={onInspect}
+                      className={cn(
+                        'flex min-w-0 flex-1 items-center gap-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-1',
+                        muted ? 'text-[var(--row-ink-muted)]' : 'text-[var(--row-ink)]',
+                      )}
+                    >
+                      {rowStatus === 'none' ? null : (
+                        <span className="inline-flex w-[7px] shrink-0 justify-center">
+                          <RowStatusDot state={rowStatus} />
+                        </span>
+                      )}
+                      <AaPreview
+                        chrome="bare"
+                        family={previewFamily}
+                        weight={lockedPreview?.weight ?? face.weight}
+                        italic={lockedPreview?.italic ?? face.italic}
+                        variation={lockedPreview?.variation}
+                        featureSettings={lockedPreview?.featureSettings}
+                        sample={previewSample}
+                      />
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <span className={rowNameClass} title={group.familyName}>
+                          {group.familyName}
+                        </span>
+                        {rowMeta}
+                        {showSourcePath ? (
+                          <div className="truncate font-mono text-[11px] leading-[1.3] text-[var(--tile-path)]" title={face.path}>
+                            {face.path}
+                          </div>
+                        ) : null}
+                      </div>
+                    </button>
+                  </ContextMenuTrigger>
+                </PreviewRetryBoundary>
+                <RowActionCluster hot={rowHot} indicators={rowIndicators} actions={rowActions} />
+                {showInstances ? <RowExpandButton expanded={expanded} onClick={toggleExpanded} /> : null}
+              </div>
+              {expanded && showInstances && <InstanceList variant="family" rows={instances} />}
+            </div>
+          )}
       <ContextMenuContent className="rounded-[10px] shadow-[0_4px_12px_rgba(0,0,0,0.1)]">
         <ContextMenuItem onSelect={onReveal}>
           <FolderOpen /> Show in Finder
@@ -364,6 +382,7 @@ export const SystemCard = memo(function SystemCard({
         />
       </ContextMenuContent>
     </ContextMenu>
+    </div>
   )
 }, (prev, next) => (
   prev.group === next.group &&

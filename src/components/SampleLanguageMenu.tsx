@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { Check, ChevronDown } from 'lucide-react'
+import { Check, ChevronDown, Globe } from 'lucide-react'
 import { TEXT_PREVIEW_LANGUAGES, textPreviewLanguage } from '@/lib/textPreview'
 import { cn, CONTROL_H } from '@/lib/utils'
 
@@ -115,15 +115,16 @@ export function SampleLanguageMenu({
         data-sample-language=""
         className={cn(
           CONTROL_H,
-          'flex max-w-44 items-center gap-1.5 rounded-md border bg-background px-2.5 text-[13px]',
+          'flex max-w-44 items-center gap-1.5 rounded-[8px] bg-[var(--segment-track)] px-2.5 pr-2 text-[13px] text-[var(--segment-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--background)]',
         )}
         aria-label="Sample language"
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
+        <Globe className="size-3.5 shrink-0 text-[var(--segment-muted)]" aria-hidden />
         <span className="truncate">{current.label}</span>
-        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+        <ChevronDown className="size-3.5 shrink-0 text-[var(--segment-muted)]" />
       </button>
       {open && (
         <div
@@ -146,7 +147,7 @@ export function SampleLanguageMenu({
                 aria-selected={selected}
                 data-active={active ? 'true' : undefined}
                 className={cn(
-                  'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-muted',
+                  'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)]',
                   (selected || active) && 'bg-muted',
                   selected && 'font-medium',
                 )}

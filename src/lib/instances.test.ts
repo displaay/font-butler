@@ -74,9 +74,9 @@ test('variable-font instance rows carry named-instance variation settings', () =
   assert.deepEqual(
     rows.map((row) => [row.format, row.installState, row.hasSource, row.macosCopy, row.adobeCopy]),
     [
-      [undefined, undefined, true, undefined, undefined],
-      [undefined, undefined, true, undefined, undefined],
-      [undefined, undefined, true, undefined, undefined],
+      [undefined, 'uninstalled', true, undefined, undefined],
+      [undefined, 'uninstalled', true, undefined, undefined],
+      [undefined, 'uninstalled', true, undefined, undefined],
     ],
   )
 })
@@ -349,6 +349,50 @@ test('retail instance rows hide the Displaay mark when sync is off', () => {
   assert.equal(disabledFamily[0]?.retailSynced, false)
 })
 
+test('named instances inherit the owning font install state', () => {
+  const uninstalled = catalogInstanceRows(group(vfFace()))
+  assert.ok(uninstalled.every((row) => row.installState === 'uninstalled'))
+  const deactivated = group(vfFace())
+  deactivated.status = 'deactivated'
+  deactivated.entries[0]!.status = 'deactivated'
+  deactivated.entries[0]!.disabledPath = '/Library/Fonts/Recoleta.ttf.disabled'
+  const rows = catalogInstanceRows(deactivated)
+  assert.equal(rows.length, 3)
+  assert.ok(rows.every((row) => row.installState === 'deactivated'))
+})
+
+test('system named instances inherit a deactivated face', () => {
+  const face: SystemFace = {
+    path: '/System/RecoletaVF.ttf',
+    familyName: 'Recoleta',
+    styleName: 'Regular',
+    fullName: 'Recoleta Regular',
+    postscriptName: 'Recoleta-Regular',
+    isVariable: true,
+    instanceCount: 2,
+    instanceNames: ['Light', 'Bold'],
+    weight: 400,
+    italic: false,
+    format: 'ttf',
+    protected: false,
+    writable: true,
+    deactivated: true,
+  }
+  const rows = systemInstanceRows({
+    key: 'Recoleta',
+    familyName: 'Recoleta',
+    faces: [face],
+    isVariable: true,
+    instanceCount: 2,
+    protected: false,
+    writable: true,
+  })
+  assert.deepEqual(
+    rows.map((row) => row.installState),
+    ['deactivated', 'deactivated'],
+  )
+})
+
 test('system variable-font instance rows omit format and computer tags', () => {
   const face: SystemFace = {
     path: '/System/RecoletaVF.ttf',
@@ -378,8 +422,8 @@ test('system variable-font instance rows omit format and computer tags', () => {
   assert.deepEqual(
     rows.map((row) => [row.label, row.format, row.installState, row.macosCopy]),
     [
-      ['Light', undefined, undefined, undefined],
-      ['Bold', undefined, undefined, undefined],
+      ['Light', undefined, 'installed', undefined],
+      ['Bold', undefined, 'installed', undefined],
     ],
   )
 })

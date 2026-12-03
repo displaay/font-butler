@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { Window } from 'happy-dom'
 import type { CatalogEntry, FamilyGroup, FontFaceInfo, SystemFace, SystemFamilyGroup } from '../lib/types.ts'
@@ -121,7 +122,7 @@ const { LibraryCard } = await import('./LibraryCard.tsx')
 const { SystemCard } = await import('./SystemCard.tsx')
 const { TooltipProvider } = await import('./ui/tooltip.tsx')
 
-function libraryProps(family: FamilyGroup, layout: 'grid' | 'list', extra: Record<string, unknown> = {}) {
+function libraryProps(family: FamilyGroup, layout: 'grid' | 'list' | 'text', extra: Record<string, unknown> = {}) {
   const noop = () => {}
   return {
     group: family,
@@ -227,15 +228,29 @@ test('a resting installed grid card is a soft tile with a status dot and plain f
   }
 })
 
-test('list view keeps the bordered card and its state badge', async () => {
+test('adjacent list hairlines hide on hover without giving up their 1px height', () => {
+  const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8')
+  assert.match(css, /\.library-row-divider \{\s*height: 1px;/)
+  assert.match(css, /\.library-band\[data-row-hot='true'\] > \.library-row-divider,\s*\.library-band\[data-row-hot='true'\] \+ \.library-band > \.library-row-divider \{\s*opacity: 0;/)
+})
+
+test('list view is a flat row with a status dot, specimen, and hairline', async () => {
   const family = group([entry({ id: 'off', status: 'uninstalled', familyName: 'Off Sans' })])
   const { host, unmount } = await mount(createElement(LibraryCard, libraryProps(family, 'list')))
   try {
     const card = host.querySelector('[data-family-key]') as HTMLElement
-    assert.match(card.className, /border-border/)
+    assert.equal(card.classList.contains('library-band'), true)
+    assert.equal(card.className.includes('border'), false)
+    assert.equal(card.getAttribute('data-row-hot'), 'false')
     assert.equal(host.querySelector('[data-grid-tile]'), null)
-    assert.equal(host.textContent?.includes('Not installed'), true)
-    assert.equal(host.querySelector('[data-action-dock="chrome"]') != null, true)
+    assert.equal(host.querySelector('[data-row-divider]') != null, true)
+    assert.equal(host.querySelector('[aria-label="Not installed"]') != null, true)
+    assert.equal(host.textContent?.includes('Not installed'), false)
+    const name = [...host.querySelectorAll('span')].find((node) => node.textContent === 'Off Sans')
+    assert.match(name?.className ?? '', /text-\[14px\]/)
+    assert.match(name?.className ?? '', /text-\[var\(--row-ink-muted\)\]/)
+    assert.equal(host.querySelector('[data-action-dock="row"]') != null, true)
+    assert.match(host.querySelector('[aria-label="More actions"]')?.className ?? '', /size-7/)
   } finally {
     await unmount()
   }
@@ -501,9 +516,198 @@ test('system grid cards distinguish protected fonts from writable ones', async (
     assert.equal(local.querySelector('[aria-label="Deactivate"]') != null, true)
     assert.match(local.querySelector('[data-action-dock="soft"]')?.className ?? '', /opacity-100/)
     const list = host.querySelector('[data-family-key="Parked Sys"]') as HTMLElement
-    assert.match(list.className, /border-border/)
-    assert.equal(list.querySelector('[data-grid-tile]'), null)
-    assert.match(list.querySelector('[data-action-dock]')?.getAttribute('data-action-dock') ?? '', /chrome/)
+    assert.equal(list.classList.contains('library-band'), true)
+    assert.equal(list.className.includes('border'), false)
+    assert.equal(list.querySelector('[aria-label="Deactivated"]') != null, true)
+    assert.equal(list.querySelector('[data-action-dock="row"]') != null, true)
+    assert.equal(list.textContent?.includes('System'), false)
+  } finally {
+    await unmount()
+  }
+})
+
+test('protected system fonts omit the status dot in list and text and keep the System label', async () => {
+  const protectedGroup = systemGroup([systemFace({ familyName: 'SF Pro', path: '/System/Library/Fonts/SFPro.ttf' })], {
+    familyName: 'SF Pro',
+  })
+  const { host, unmount } = await mount(
+    createElement(
+      'div',
+      null,
+      createElement(SystemCard, {
+        group: protectedGroup,
+        layout: 'list',
+        previewSize: 4,
+        selected: false,
+        busy: false,
+        batch: null,
+        onSelect: () => {},
+        onInspect: () => {},
+        onReveal: () => {},
+        onUninstall: () => {},
+        onDeactivate: () => {},
+      }),
+      createElement(SystemCard, {
+        group: { ...protectedGroup, key: 'SF Pro Text', familyName: 'SF Pro Text' },
+        layout: 'text',
+        previewSize: 4,
+        selected: false,
+        busy: false,
+        batch: null,
+        onSelect: () => {},
+        onInspect: () => {},
+        onReveal: () => {},
+        onUninstall: () => {},
+        onDeactivate: () => {},
+      }),
+    ),
+  )
+  try {
+    const list = host.querySelector('[data-family-key="SF Pro"]') as HTMLElement
+    const text = host.querySelector('[data-family-key="SF Pro Text"]') as HTMLElement
+    assert.equal(list.querySelector('[aria-label="Installed"]'), null)
+    assert.equal(list.querySelector('[aria-label="Not installed"]'), null)
+    assert.match(list.textContent ?? '', /System/)
+    assert.equal(text.querySelector('[aria-label="Installed"]'), null)
+    assert.match(text.textContent ?? '', /System/)
+  } finally {
+    await unmount()
+  }
+})
+
+test('row format uninstall keeps a visible focus ring', async () => {
+  const otf = entry({
+    id: 'row-otf',
+    familyName: 'Row Mix',
+    format: 'otf',
+    sourcePath: '/tmp/RowMix.otf',
+    installedPath: '/Library/Fonts/RowMix.otf',
+  })
+  const ttf = entry({
+    id: 'row-ttf',
+    familyName: 'Row Mix',
+    format: 'ttf',
+    sourcePath: '/tmp/RowMix.ttf',
+    installedPath: '/Library/Fonts/RowMix.ttf',
+  })
+  const { host, unmount } = await mount(
+    createElement(LibraryCard, libraryProps(group([otf, ttf], { familyName: 'Row Mix', instanceCount: 2 }), 'list')),
+  )
+  try {
+    const uninstall = host.querySelector('[aria-label="Uninstall"]') as HTMLButtonElement
+    const format = host.querySelector('[aria-label="Uninstall format"]') as HTMLButtonElement
+    assert.match(uninstall.className, /focus-visible:ring-2/)
+    assert.match(uninstall.className, /focus-visible:ring-\[var\(--tile-ring\)\]/)
+    assert.match(uninstall.className, /focus-visible:ring-offset-\[var\(--background\)\]/)
+    assert.match(format.className, /focus-visible:ring-2/)
+    assert.match(format.className, /focus-visible:ring-offset-\[var\(--background\)\]/)
+  } finally {
+    await unmount()
+  }
+})
+
+test('hover and selection mark a list row hot so adjacent hairlines can hide', async () => {
+  const installed = installedFamily()
+  installed.familyName = 'Hot Family'
+  const next = group([entry({ id: 'next', familyName: 'Next Family', installedPath: '/Library/Fonts/Next.ttf' })])
+  const { host, unmount } = await mount(
+    createElement(
+      'div',
+      null,
+      createElement(LibraryCard, libraryProps(installed, 'list')),
+      createElement(LibraryCard, libraryProps(next, 'list', { selected: true })),
+    ),
+  )
+  try {
+    const first = host.querySelector('[data-family-key="Hot Family"]') as HTMLElement
+    const second = host.querySelector('[data-family-key="Next Family"]') as HTMLElement
+    assert.equal(first.getAttribute('data-row-hot'), 'false')
+    assert.equal(second.getAttribute('data-row-hot'), 'true')
+    assert.equal(first.nextElementSibling, second)
+    const fill = [...second.querySelectorAll('div')].find((node) => node.className.includes('rounded-[8px]'))
+    assert.match(fill?.className ?? '', /bg-\[var\(--row-selected\)\]/)
+    assert.match(first.querySelector('[data-action-dock="row"]')?.parentElement?.className ?? '', /opacity-0/)
+    await act(async () => {
+      first.dispatchEvent(new view.PointerEvent('pointerover', { bubbles: true }))
+    })
+    assert.equal(first.getAttribute('data-row-hot'), 'true')
+    assert.equal(first.querySelector('[data-action-dock="row"]')?.parentElement?.className.includes('opacity-0'), false)
+    const deactivate = first.querySelector('[aria-label="Deactivate"]')
+    assert.match(deactivate?.className ?? '', /h-7/)
+    assert.match(deactivate?.className ?? '', /focus-visible:ring-2/)
+  } finally {
+    await unmount()
+  }
+})
+
+test('list and system specimens keep the coverage-aware sample', () => {
+  const library = readFileSync(new URL('./LibraryCard.tsx', import.meta.url), 'utf8')
+  const system = readFileSync(new URL('./SystemCard.tsx', import.meta.url), 'utf8')
+  assert.equal(library.includes('sample="Aa"'), false)
+  assert.equal(system.includes('sample="Aa"'), false)
+  assert.match(library, /chrome="bare"[\s\S]{0,500}sample=\{previewSample\}/)
+  assert.match(system, /chrome="bare"[\s\S]{0,500}sample=\{previewSample\}/)
+})
+
+test('text view keeps a duplicate-copy warning when it is the only detail', async () => {
+  const family = installedFamily()
+  family.entries[0]!.activationWarning = 'Two copies of Regular are active'
+  const { host, unmount } = await mount(
+    createElement(LibraryCard, libraryProps(family, 'text', { showSourcePath: false })),
+  )
+  try {
+    assert.match(host.textContent ?? '', /Two copies/)
+  } finally {
+    await unmount()
+  }
+})
+
+test('expanded variable instances use the owning font status', async () => {
+  const variable = face('Recoleta')
+  variable.isVariable = true
+  variable.instanceCount = 2
+  variable.instanceNames = ['Light', 'Bold']
+  const family = group(
+    [entry({ id: 'reco', familyName: 'Recoleta', status: 'deactivated', disabledPath: '/Library/Fonts/Recoleta.ttf.disabled', faces: [variable] })],
+    { isVariable: true, instanceCount: 2, status: 'deactivated' },
+  )
+  const { host, unmount } = await mount(createElement(LibraryCard, libraryProps(family, 'list')))
+  try {
+    const card = host.querySelector('[data-family-key="Recoleta"]') as HTMLElement
+    assert.equal(card.querySelectorAll('[aria-label="Installed"]').length, 0)
+    await act(async () => {
+      card.querySelector<HTMLButtonElement>('[aria-label="Show instances"]')?.click()
+    })
+    const dots = [...card.querySelectorAll('[aria-label="Deactivated"]')]
+    assert.equal(dots.length, 3)
+    assert.equal(card.querySelector('[aria-label="Installed"]'), null)
+  } finally {
+    await unmount()
+  }
+})
+
+test('text preview is a flat specimen band with editable sample text', async () => {
+  const family = installedFamily()
+  const { host, unmount } = await mount(
+    createElement(LibraryCard, {
+      ...libraryProps(family, 'text'),
+      sampleText: 'Pack my box',
+      showInstanceCounts: true,
+    }),
+  )
+  try {
+    const card = host.querySelector('[data-family-key]') as HTMLElement
+    assert.equal(card.classList.contains('library-band'), true)
+    const band = [...card.querySelectorAll('div')].find((node) => node.className.includes('rounded-[10px]'))
+    assert.match(band?.className ?? '', /rounded-\[10px\]/)
+    const name = [...host.querySelectorAll('span')].find((node) => node.textContent === 'Acme Sans')
+    assert.match(name?.className ?? '', /text-\[12px\]/)
+    assert.match(name?.className ?? '', /text-\[var\(--row-meta\)\]/)
+    const field = host.querySelector('textarea') as HTMLTextAreaElement
+    assert.equal(field.value, 'Pack my box')
+    assert.match(field.className, /text-inherit/)
+    assert.equal(host.querySelector('[aria-label="Installed"]') != null, true)
+    assert.match(host.textContent ?? '', /TTF/)
   } finally {
     await unmount()
   }

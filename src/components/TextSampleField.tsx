@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react'
 import { PreviewLoadError } from '@/components/AaPreview'
 import { usePreviewFontStatus } from '@/hooks/usePreviewFontReady'
 import { DEFAULT_TEXT_PREVIEW } from '@/lib/textPreview'
+import { cn } from '@/lib/utils'
 
 export function TextSampleField({
   label,
@@ -15,6 +16,7 @@ export function TextSampleField({
   size,
   value,
   onChange,
+  flush = false,
 }: {
   label: string
   lang?: string
@@ -26,6 +28,7 @@ export function TextSampleField({
   size: number
   value: string
   onChange: (value: string) => void
+  flush?: boolean
 }) {
   const ref = useRef<HTMLTextAreaElement>(null)
   const { ready, failed, retry } = usePreviewFontStatus(family, weight, italic)
@@ -87,7 +90,10 @@ export function TextSampleField({
           event.preventDefault()
           event.stopPropagation()
         }}
-        className="font-preview w-full resize-none bg-transparent px-3 py-3 text-foreground outline-none placeholder:text-muted-foreground/40 focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset"
+        className={cn(
+          'font-preview w-full resize-none bg-transparent text-inherit outline-none placeholder:text-current/40 focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-inset',
+          flush ? 'px-0 py-0' : 'px-3 py-3',
+        )}
         style={{
           fontFamily: `"${family}", sans-serif`,
           fontWeight: weight,

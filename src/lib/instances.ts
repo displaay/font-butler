@@ -104,6 +104,7 @@ function rowsFromFace(
       weight: weightFromStyleName(name, face.weight),
       italic: italicFromStyleName(name, face.italic),
       variation: instanceRowVariation(face, name),
+      installState,
       previewSample: entry.previewSample,
       hasSource,
       retailSynced,
@@ -190,6 +191,7 @@ function rowsFromSystemFace(face: SystemFace): InstanceRow[] {
       sublabel: face.postscriptName,
       weight: weightFromStyleName(name, face.weight),
       italic: italicFromStyleName(name, face.italic),
+      installState,
       previewSample: face.previewSample,
     }))
   }

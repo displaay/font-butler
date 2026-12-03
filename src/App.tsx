@@ -216,6 +216,7 @@ import { applyTheme } from '@/lib/theme'
 import {
   catalogEntriesForPreviewCss,
   catalogGridExtraLines,
+  catalogListExtraLines,
   contentOffsetTop,
   libraryCardRects,
   libraryItemScrollTop,
@@ -223,6 +224,7 @@ import {
   sliceLibraryWindow,
   systemFacesForPreviewCss,
   systemGridExtraLines,
+  systemListExtraLines,
 } from '@/lib/libraryWindow'
 import { allUpdateGroups, visibleUpdateGroups } from '@/lib/updateInventory'
 import { operationMatchesQuery, tabWithSearchHits } from '@/lib/search'
@@ -1588,18 +1590,21 @@ function AppShell() {
   // System cards have no "date added" row; counting it there over-measures the grid.
   const browseSubtitleShown = tab === 'system' ? showInstanceCounts : showAdded || showInstanceCounts
   const browseItemExtraLines = useMemo(() => {
-    if (viewLayout !== 'grid') return undefined
     if (tab === 'system') {
       return shownSystemGroups.map((group) =>
-        systemGridExtraLines(group, { subtitle: showInstanceCounts, showSourcePath: showSources }),
+        viewLayout === 'grid'
+          ? systemGridExtraLines(group, { subtitle: showInstanceCounts, showSourcePath: showSources })
+          : systemListExtraLines(group, { showSourcePath: showSources }),
       )
     }
     return visibleGroups.map((group) =>
-      catalogGridExtraLines(group, {
-        retail,
-        subtitle: showAdded || showInstanceCounts,
-        showSourcePath: showSources,
-      }),
+      viewLayout === 'grid'
+        ? catalogGridExtraLines(group, {
+            retail,
+            subtitle: showAdded || showInstanceCounts,
+            showSourcePath: showSources,
+          })
+        : catalogListExtraLines(group, { retail, showSourcePath: showSources }),
     )
   }, [viewLayout, tab, shownSystemGroups, visibleGroups, showInstanceCounts, showSources, showAdded, retail])
   const libraryWindow = useLibraryWindow({
@@ -1607,7 +1612,7 @@ function AppShell() {
     itemKeys: browseKeys,
     layout: viewLayout,
     previewSize: gridPreviewSize,
-    extraLines: (showSources ? 1 : 0) + (browseSubtitleShown ? 1 : 0),
+    extraLines: viewLayout === 'grid' ? (showSources ? 1 : 0) + (browseSubtitleShown ? 1 : 0) : 0,
     itemExtraLines: browseItemExtraLines,
     tab,
     sampleLines: viewLayout === 'text' ? estimateTextPreviewLines(sampleText, gridPreviewSize) : 1,

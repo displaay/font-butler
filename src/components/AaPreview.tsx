@@ -503,6 +503,7 @@ export function AaPreview({
   size = 'md',
   sample,
   wait,
+  chrome = 'box',
 }: {
   family: string
   weight?: number
@@ -512,7 +513,24 @@ export function AaPreview({
   size?: 'sm' | 'md'
   sample?: string
   wait?: boolean
+  chrome?: 'box' | 'bare'
 }) {
+  if (chrome === 'bare') {
+    return (
+      <div className={cn('flex h-6 w-10 shrink-0 items-center text-[24px] leading-none', previewPaintClass)}>
+        <AaGlyph
+          family={family}
+          weight={weight}
+          italic={italic}
+          variation={variation}
+          featureSettings={featureSettings}
+          pendingSize="glyph"
+          sample={sample ?? 'Aa'}
+          wait={wait}
+        />
+      </div>
+    )
+  }
   return (
     <div
       className={cn(
