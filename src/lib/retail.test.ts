@@ -527,7 +527,9 @@ test('a retail row that was never downloaded is not a missing source file', () =
   assert.equal(retailNotDownloadedInstallMessage(neverDownloaded, true), RETAIL_NOT_DOWNLOADED_SYNC_ON)
   assert.match(RETAIL_NOT_DOWNLOADED_SYNC_OFF, /Turn on Displaay retail sync in Settings → Displaay/)
   assert.match(RETAIL_NOT_DOWNLOADED_SYNC_OFF, /Nothing is downloaded until you Sync or turn the family on/)
-  assert.match(RETAIL_NOT_DOWNLOADED_SYNC_ON, /Sync or turn the family on to download it/)
+  assert.match(RETAIL_NOT_DOWNLOADED_SYNC_ON, /Sync in Settings → Displaay/)
+  assert.match(RETAIL_NOT_DOWNLOADED_SYNC_ON, /turn the family on in Settings → Catalog/)
+  assert.doesNotMatch(RETAIL_NOT_DOWNLOADED_SYNC_ON, /In Settings → Displaay, Sync or turn the family on/)
   assert.doesNotMatch(RETAIL_NOT_DOWNLOADED_SYNC_OFF, /source file is missing/)
   assert.equal(
     retailSourceNeverDownloaded({ ...neverDownloaded, sourceAvailability: 'missing' }),

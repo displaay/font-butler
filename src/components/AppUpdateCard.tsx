@@ -44,10 +44,7 @@ export function AppUpdateCard({
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div className="min-w-0">
           <div className="text-[13.5px] leading-5 text-[#18181B] dark:text-[#fafafa]">{versionLabel}</div>
-          <p className="mt-[3px] text-[12px] leading-[1.45] text-[#A1A1AA] dark:text-[#71717A]">
-            {detail}
-            {updateAvailable && status?.currentVersion ? ` ${appUpdateRunningLine(status)} is already in the line above.` : ''}
-          </p>
+          <p className="mt-[3px] text-[12px] leading-[1.45] text-[#A1A1AA] dark:text-[#71717A]">{detail}</p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5">
           {onCheck ? (

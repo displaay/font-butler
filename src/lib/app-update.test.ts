@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { AppUpdateCard } from '../components/AppUpdateCard.tsx'
 import {
   appUpdateBadgeLabel,
   appUpdateBadgeText,
@@ -33,6 +36,28 @@ function status(partial: Partial<AppUpdateStatus> = {}): AppUpdateStatus {
     ...partial,
   }
 }
+
+test('the update card names the running version once', () => {
+  const known = renderToStaticMarkup(
+    createElement(AppUpdateCard, { status: status({ currentVersion: '0.4.3', latestVersion: '0.4.4' }), onCheck: () => {} }),
+  )
+  assert.match(known, /Cuttler 0\.4\.4 is available/)
+  assert.match(known, /This Mac is running 0\.4\.3\./)
+  assert.equal(known.split('This Mac is running 0.4.3.').length - 1, 1)
+  assert.match(known, /Click Update next to Settings to download and install this version\./)
+  assert.doesNotMatch(known, /is already in the line above/)
+
+  const unknown = renderToStaticMarkup(
+    createElement(AppUpdateCard, {
+      status: status({ currentVersion: '', latestVersion: '0.4.4' }),
+      onCheck: () => {},
+    }),
+  )
+  assert.match(unknown, /Cuttler 0\.4\.4 is available/)
+  assert.match(unknown, /Check GitHub Releases for a newer build\./)
+  assert.doesNotMatch(unknown, /This Mac is running/)
+  assert.doesNotMatch(unknown, /is already in the line above/)
+})
 
 test('the Settings version line marks a test-feed build', () => {
   assert.equal(appUpdateRunningLine({ currentVersion: '0.3.9' }), 'This Mac is running 0.3.9.')
