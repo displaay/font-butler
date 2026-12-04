@@ -25,7 +25,7 @@ Cuttler checks [GitHub Releases](https://github.com/displaay/font-butler/release
 
 5. Surfaces:
 
-   - **Settings button → Update** — downloads and installs. The badge keeps its place and colours. It is a button: pointer cursor, a visible focus ring, Enter/Space, and the label `Update to Cuttler {version}`. While the download runs it shows progress and ignores further clicks. A bad download turns the badge into an error and deletes the temp file.
+   - **Settings button → Update** — downloads and installs. The badge keeps its place and colours. It is a button: pointer cursor, a visible focus ring, Enter/Space, and the label `Update to Cuttler {version}`. While the download runs it shows progress and ignores further clicks. A bad download turns the badge into an error, deletes the temp file, and opens Settings. Settings says the update failed. **Download** opens that release’s disk image when its URL is known. When the URL is not known, **Latest release** opens the latest release page (`/releases/latest`), not the releases list.
    - **Settings → General → App updates** — current version, notes, **Download** (opens the asset in the browser), **Open release**
    - **Menu bar → Updates** — `Cuttler {version}` opens the release page; **Download {asset}** opens the file; **Reinstall all fonts** still only reinstalls fonts
 
@@ -105,7 +105,7 @@ open --env FONT_BUTLER_UPDATE_FEED_URL=http://127.0.0.1:8765/ "/Applications/Fon
 
 Click **Update**. The app installs the zip in place only when the bundle version inside the zip equals `0.9.0`. The relaunched app stays on the test data folder. `open -n` does not pass the feed URL. Launch the binary the same way to point it at the feed again.
 
-Install and Switch of fonts are not part of this path. Offline, GitHub API failures, or a private-repo 404 without a token stay a quiet no-update: no crash, no toast, no Install/Switch/auth churn. A last-good check is kept if one exists.
+Install and Switch of fonts are not part of this path. A private-repo 404 without a token still looks up to date. Offline and GitHub API failures do not crash, do not toast, and do not install. A last-good check is kept when one exists. Otherwise the Settings button says the check failed, and Settings links to that release’s disk image when the asset URL is known, or to the latest release page when it is not.
 
 ## How to cut a signed release
 

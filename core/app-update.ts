@@ -14,7 +14,9 @@ import {
   APP_UPDATE_AUTO_INSTALL,
   APP_UPDATE_CACHE_MS,
   APP_UPDATE_FETCH_TIMEOUT_MS,
+  APP_UPDATE_CHECK_FAILED_MESSAGE,
   APP_UPDATE_GITHUB_LATEST_API,
+  APP_UPDATE_GITHUB_LATEST_RELEASE_URL,
   APP_UPDATE_GITHUB_RELEASES_URL,
   APP_UPDATE_GITHUB_TOKEN_ENV,
   APP_UPDATE_GITHUB_TOKEN_FALLBACK_ENV,
@@ -31,7 +33,9 @@ export {
   APP_UPDATE_AUTO_INSTALL,
   APP_UPDATE_CACHE_MS,
   APP_UPDATE_FETCH_TIMEOUT_MS,
+  APP_UPDATE_CHECK_FAILED_MESSAGE,
   APP_UPDATE_GITHUB_LATEST_API,
+  APP_UPDATE_GITHUB_LATEST_RELEASE_URL,
   APP_UPDATE_GITHUB_OWNER,
   APP_UPDATE_GITHUB_RELEASES_URL,
   APP_UPDATE_GITHUB_REPO,
@@ -39,6 +43,7 @@ export {
   APP_UPDATE_GITHUB_TOKEN_FALLBACK_ENV,
   PARKED_AUTO_INSTALL_MESSAGE,
   PARKED_AUTO_INSTALL_NOTICE,
+  appUpdateManualDownloadUrl,
   appUpdateRowLabel,
   compareVersions,
   isAllowedAppUpdateUrl,
@@ -135,7 +140,11 @@ function quietFailure(
   if (cached?.status) {
     return cached.status
   }
-  return emptyAppUpdateStatus(currentVersion, { checkedAt: now })
+  return emptyAppUpdateStatus(currentVersion, {
+    checkedAt: now,
+    error: APP_UPDATE_CHECK_FAILED_MESSAGE,
+    htmlUrl: APP_UPDATE_GITHUB_LATEST_RELEASE_URL,
+  })
 }
 
 export function createAppUpdateChecker(options: { cacheMs?: number; timeoutMs?: number } = {}) {
@@ -161,6 +170,12 @@ export function createAppUpdateChecker(options: { cacheMs?: number; timeoutMs?: 
         : status
     const skipNetwork =
       input.skipNetworkInTest ?? (process.env.FONT_BUTLER_TEST === '1' && !input.fetch)
+    const fail = (reason: string): AppUpdateStatus => {
+      const status = stamp(quietFailure(cached, currentVersion, now, reason))
+      // A kept successful check has no error. A fresh failure is what the UI shows.
+      if (status.error) emitEvent({ type: 'app-update', update: status })
+      return status
+    }
     if (skipNetwork) {
       const status = stamp(emptyAppUpdateStatus(currentVersion, { checkedAt: now }))
       cached = { at: now, status }
@@ -179,12 +194,7 @@ export function createAppUpdateChecker(options: { cacheMs?: number; timeoutMs?: 
         emitEvent({ type: 'app-update', update: status })
         return status
       } catch (error) {
-        return stamp(quietFailure(
-          cached,
-          currentVersion,
-          now,
-          error instanceof Error ? error.message : 'Could not read the local update feed',
-        ))
+        return fail(error instanceof Error ? error.message : 'Could not read the local update feed')
       }
     }
     const controller = new AbortController()
@@ -210,15 +220,10 @@ export function createAppUpdateChecker(options: { cacheMs?: number; timeoutMs?: 
         return status
       }
       if (!response.ok) {
-        return stamp(quietFailure(
-          cached,
-          currentVersion,
-          now,
-          `GitHub Releases returned HTTP ${response.status}`,
-        ))
+        return fail(`GitHub Releases returned HTTP ${response.status}`)
       }
       if (!json) {
-        return stamp(quietFailure(cached, currentVersion, now, 'GitHub Releases returned an empty body'))
+        return fail('GitHub Releases returned an empty body')
       }
       const status = stamp(parseGithubRelease(json, currentVersion, {
         now,
@@ -229,12 +234,7 @@ export function createAppUpdateChecker(options: { cacheMs?: number; timeoutMs?: 
       return status
     } catch (error) {
       controller.abort()
-      return stamp(quietFailure(
-        cached,
-        currentVersion,
-        now,
-        error instanceof Error ? error.message : 'Could not reach GitHub Releases',
-      ))
+      return fail(error instanceof Error ? error.message : 'Could not reach GitHub Releases')
     }
   }
 

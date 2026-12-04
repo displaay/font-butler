@@ -1,7 +1,12 @@
 export const APP_UPDATE_GITHUB_OWNER = 'displaay'
 export const APP_UPDATE_GITHUB_REPO = 'font-butler'
 export const APP_UPDATE_GITHUB_RELEASES_URL = `https://github.com/${APP_UPDATE_GITHUB_OWNER}/${APP_UPDATE_GITHUB_REPO}/releases`
+/** One release, not the releases list. Fallback when the disk-image URL is unknown. */
+export const APP_UPDATE_GITHUB_LATEST_RELEASE_URL = `${APP_UPDATE_GITHUB_RELEASES_URL}/latest`
 export const APP_UPDATE_GITHUB_LATEST_API = `https://api.github.com/repos/${APP_UPDATE_GITHUB_OWNER}/${APP_UPDATE_GITHUB_REPO}/releases/latest`
+
+/** Shown when a check fails and there is no earlier successful result to keep. */
+export const APP_UPDATE_CHECK_FAILED_MESSAGE = 'Update check failed.'
 
 /** Read-only token for private repos until Releases are public. */
 export const APP_UPDATE_GITHUB_TOKEN_ENV = 'FONT_BUTLER_GITHUB_TOKEN'
@@ -232,6 +237,20 @@ export function parseGithubRelease(
     autoInstall: APP_UPDATE_AUTO_INSTALL,
     checkedAt: options.now ?? Date.now(),
   }
+}
+
+/**
+ * Manual download for a failed check or install.
+ * The GitHub release asset when that URL is known; otherwise the latest release page.
+ */
+export function appUpdateManualDownloadUrl(
+  status?: { preferredAsset?: { url?: string } | null } | null,
+): { url: string; assetKnown: boolean } {
+  const assetUrl = (status?.preferredAsset?.url ?? '').trim()
+  if (assetUrl && isAllowedAppUpdateUrl(assetUrl)) {
+    return { url: assetUrl, assetKnown: true }
+  }
+  return { url: APP_UPDATE_GITHUB_LATEST_RELEASE_URL, assetKnown: false }
 }
 
 export function appUpdateRowLabel(status: Pick<AppUpdateStatus, 'updateAvailable' | 'latestVersion'>): string {
