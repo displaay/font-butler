@@ -8,7 +8,7 @@ Cuttler checks [GitHub Releases](https://github.com/displaay/font-butler/release
 
    `https://github.com/displaay/font-butler/releases/latest/download/latest-mac.json`
 
-   Drafts and prereleases are never in `/releases/latest/download/` (that is GitHub Releases’ `/latest` contract). Pointing `APP_UPDATE_FEED_URL` at another HTTPS host (such as `displaay.net`) requires changing only that single constant.
+   Drafts and prereleases are never in `/releases/latest/download/` (that is GitHub Releases’ `/latest` contract). Pointing `APP_UPDATE_FEED_URL` at another HTTPS host (such as `displaay.net`) is more than that single constant: the URL must be `https://` on the default port 443, because the app rejects any feed URL with an explicit port, a non-HTTPS scheme, or embedded credentials.
 
 2. **Process & firewall attribution**
 
