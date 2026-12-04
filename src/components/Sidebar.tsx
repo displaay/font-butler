@@ -69,6 +69,7 @@ import {
   appUpdateBadgeLabel,
   appUpdateBadgeText,
   appUpdateClickIgnored,
+  openAppUpdateUrl,
   type AppUpdateInstallPhase,
   shouldShowUpdatesTab,
 } from '@/lib/app-update'
@@ -788,6 +789,9 @@ export function Sidebar({
   onOpenWatchFoldersSettings,
   appUpdateVersion = null,
   appUpdateInstall = null,
+  appUpdateCheckFailed = false,
+  appUpdateManualUrl = null,
+  appUpdateManualAssetKnown = false,
   onInstallAppUpdate,
 }: {
   query: string
@@ -858,6 +862,11 @@ export function Sidebar({
   onOpenWatchFoldersSettings?: () => void
   appUpdateVersion?: string | null
   appUpdateInstall?: { phase?: AppUpdateInstallPhase; percent?: number; error?: string } | null
+  /** A check failed and there is no release to install. */
+  appUpdateCheckFailed?: boolean
+  /** Disk image when known, otherwise the latest release page. */
+  appUpdateManualUrl?: string | null
+  appUpdateManualAssetKnown?: boolean
   onInstallAppUpdate?: () => void
 }) {
   const sidebarResize = useSidebarResize()
@@ -1611,7 +1620,9 @@ export function Sidebar({
               false,
               'w-full group-hover/settings:bg-black/[0.05] dark:group-hover/settings:bg-white/[0.08]',
             )}
-            title={hasAppUpdate ? 'App update available' : undefined}
+            title={
+              hasAppUpdate ? 'App update available' : appUpdateCheckFailed ? 'Update check failed.' : undefined
+            }
             onClick={onOpenSettings}
           >
             <Settings className="size-3.5 opacity-70" />
@@ -1622,6 +1633,13 @@ export function Sidebar({
                 className="ml-auto inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-medium tracking-wide uppercase invisible"
               >
                 {appUpdateBadgeText(appUpdateInstall?.phase, appUpdateInstall?.percent)}
+              </span>
+            ) : appUpdateCheckFailed ? (
+              <span
+                aria-hidden="true"
+                className="ml-auto inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-medium tracking-wide uppercase invisible"
+              >
+                Failed
               </span>
             ) : null}
           </Button>
@@ -1648,6 +1666,31 @@ export function Sidebar({
             >
               {appUpdateBadgeText(appUpdateInstall?.phase, appUpdateInstall?.percent)}
             </button>
+          ) : null}
+          {!hasAppUpdate && appUpdateCheckFailed && appUpdateManualUrl ? (
+            <a
+              href={appUpdateManualUrl}
+              data-app-update-download={appUpdateManualUrl}
+              className={cn(
+                'absolute top-1/2 right-2.5 z-10 -translate-y-1/2',
+                'inline-flex cursor-pointer items-center rounded-md px-1.5 py-0.5 text-[10px] font-medium tracking-wide uppercase',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-700 focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+                'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-400',
+              )}
+              aria-label={
+                appUpdateManualAssetKnown
+                  ? 'Update check failed. Download the disk image.'
+                  : 'Update check failed. Open the latest release.'
+              }
+              title="Update check failed."
+              onClick={(event) => {
+                event.preventDefault()
+                event.stopPropagation()
+                void openAppUpdateUrl(appUpdateManualUrl)
+              }}
+            >
+              Failed
+            </a>
           ) : null}
         </div>
       </div>

@@ -6,8 +6,11 @@ import {
 
 export {
   APP_UPDATE_AUTO_INSTALL,
+  APP_UPDATE_CHECK_FAILED_MESSAGE,
+  APP_UPDATE_GITHUB_LATEST_RELEASE_URL,
   APP_UPDATE_GITHUB_RELEASES_URL,
   PARKED_AUTO_INSTALL_NOTICE,
+  appUpdateManualDownloadUrl,
   appUpdateRowLabel,
   isAllowedAppUpdateUrl,
   shouldShowUpdatesTab,

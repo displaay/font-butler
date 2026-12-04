@@ -8,7 +8,11 @@ import {
   appUpdateBadgeText,
   appUpdateClickIgnored,
   appUpdateInstallFromMain,
+  APP_UPDATE_CHECK_FAILED_MESSAGE,
+  APP_UPDATE_GITHUB_LATEST_RELEASE_URL,
+  APP_UPDATE_GITHUB_RELEASES_URL,
   appUpdateDownloadUrl,
+  appUpdateManualDownloadUrl,
   appUpdateReleaseUrl,
   appUpdateRowLabel,
   appUpdateRunningLine,
@@ -79,6 +83,88 @@ test('the Settings version line marks a test-feed build', () => {
 test('appUpdateRowLabel names the GitHub release version', () => {
   assert.equal(appUpdateRowLabel(status()), 'Cuttler 0.2.0')
   assert.equal(appUpdateRowLabel(status({ updateAvailable: false })), '')
+})
+
+test('a failed check names the failure and links to the disk image, or the latest release', () => {
+  const asset = 'https://github.com/displaay/font-butler/releases/download/v0.2.0/Font-Buttler-0.2.0-arm64.dmg'
+  const known = appUpdateManualDownloadUrl(status())
+  assert.equal(known.assetKnown, true)
+  assert.equal(known.url, asset)
+  const unknown = appUpdateManualDownloadUrl(status({ preferredAsset: null }))
+  assert.equal(unknown.assetKnown, false)
+  assert.equal(unknown.url, APP_UPDATE_GITHUB_LATEST_RELEASE_URL)
+  assert.notEqual(unknown.url, APP_UPDATE_GITHUB_RELEASES_URL)
+  assert.equal(appUpdateManualDownloadUrl(status({
+    preferredAsset: { name: 'evil.dmg', url: 'https://evil.example/evil.dmg' },
+  })).url, APP_UPDATE_GITHUB_LATEST_RELEASE_URL)
+
+  const failedKnown = renderToStaticMarkup(
+    createElement(AppUpdateCard, {
+      status: status({ updateAvailable: false, error: APP_UPDATE_CHECK_FAILED_MESSAGE }),
+      onCheck: () => {},
+    }),
+  )
+  assert.match(failedKnown, /data-app-update="failed"/)
+  assert.match(failedKnown, /Update check failed\./)
+  assert.match(failedKnown, /Download the disk image\./)
+  assert.match(failedKnown, new RegExp(`href="${asset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`))
+  assert.doesNotMatch(failedKnown, /releases\/latest/)
+  assert.doesNotMatch(failedKnown, /Open releases/)
+
+  const failedUnknown = renderToStaticMarkup(
+    createElement(AppUpdateCard, {
+      status: status({
+        updateAvailable: false,
+        preferredAsset: null,
+        error: APP_UPDATE_CHECK_FAILED_MESSAGE,
+        htmlUrl: APP_UPDATE_GITHUB_RELEASES_URL,
+      }),
+      onCheck: () => {},
+    }),
+  )
+  assert.match(failedUnknown, /Update check failed\./)
+  assert.match(failedUnknown, /Open the latest release\./)
+  assert.match(failedUnknown, /href="https:\/\/github.com\/displaay\/font-butler\/releases\/latest"/)
+  assert.doesNotMatch(failedUnknown, /href="https:\/\/github.com\/displaay\/font-butler\/releases"/)
+  assert.doesNotMatch(failedUnknown, /Open releases/)
+})
+
+test('a failed install keeps the release and links to its disk image', () => {
+  const asset = 'https://github.com/displaay/font-butler/releases/download/v0.2.0/Font-Buttler-0.2.0-arm64.dmg'
+  const failed = renderToStaticMarkup(
+    createElement(AppUpdateCard, { status: status(), installPhase: 'error', onCheck: () => {} }),
+  )
+  assert.match(failed, /data-app-update="available"/)
+  assert.match(failed, /data-app-update-install="failed"/)
+  assert.match(failed, /Cuttler 0\.2\.0 is available/)
+  assert.match(failed, /Update failed\./)
+  assert.match(failed, new RegExp(`href="${asset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`))
+  assert.doesNotMatch(failed, /releases\/latest/)
+  assert.doesNotMatch(failed, /Click Update next to Settings/)
+
+  const noAsset = renderToStaticMarkup(
+    createElement(AppUpdateCard, {
+      status: status({ preferredAsset: null }),
+      installPhase: 'error',
+      onCheck: () => {},
+    }),
+  )
+  assert.match(noAsset, /Update failed\./)
+  assert.match(noAsset, /href="https:\/\/github.com\/displaay\/font-butler\/releases\/latest"/)
+  assert.doesNotMatch(noAsset, /href="https:\/\/github.com\/displaay\/font-butler\/releases"/)
+})
+
+test('a successful update does not show a failure or the latest-release fallback', () => {
+  const html = renderToStaticMarkup(
+    createElement(AppUpdateCard, { status: status(), onCheck: () => {} }),
+  )
+  assert.match(html, /data-app-update="available"/)
+  assert.doesNotMatch(html, /data-app-update-install/)
+  assert.doesNotMatch(html, /Update failed/)
+  assert.doesNotMatch(html, /Update check failed/)
+  assert.doesNotMatch(html, /releases\/latest/)
+  assert.match(html, /Click Update next to Settings to download and install this version\./)
+  assert.match(html, /Download</)
 })
 
 test('appUpdateDownloadUrl is the asset only; Open release uses the GitHub page', () => {
@@ -154,6 +240,9 @@ test('settings button shows a blue Update badge when an app release is available
   assert.match(badge, /appUpdateBadgeLabel/)
   assert.match(badge, /appUpdateClickIgnored/)
   assert.match(badge, /onInstallAppUpdate/)
+  assert.match(badge, /appUpdateCheckFailed && appUpdateManualUrl/)
+  assert.match(badge, /data-app-update-download=\{appUpdateManualUrl\}/)
+  assert.match(badge, /Update check failed\./)
   const badgeButton = badge.slice(0, badge.indexOf('</button>') + '</button>'.length)
   assert.doesNotMatch(badgeButton, /onOpenSettings/)
   assert.doesNotMatch(badgeButton, /group-hover/)
@@ -197,4 +286,7 @@ test('a new window reads the installer phase and an ignored result replaces down
   assert.match(source, /getAppUpdateInstallState\?\.\(\)/)
   assert.match(source, /appUpdateInstallEpoch\.current !== epoch/)
   assert.match(source, /appUpdateInstallPhase\.current !== 'idle'/)
+  assert.match(source, /function revealAppUpdateFailure\(\)/)
+  assert.match(source, /appUpdateInstallPhase=\{appUpdateInstall\.phase\}/)
+  assert.match(source, /appUpdateCheckFailed=\{Boolean\(appUpdate\?\.error\) && !appUpdate\?\.updateAvailable\}/)
 })

@@ -5,9 +5,13 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { APP_UPDATE_FEED_ENV } from '../electron/app-update-install.mjs'
+import { onEvent } from './events.ts'
 import {
   APP_UPDATE_AUTO_INSTALL,
+  APP_UPDATE_CHECK_FAILED_MESSAGE,
   APP_UPDATE_GITHUB_LATEST_API,
+  APP_UPDATE_GITHUB_LATEST_RELEASE_URL,
+  APP_UPDATE_GITHUB_RELEASES_URL,
   APP_UPDATE_GITHUB_TOKEN_ENV,
   APP_UPDATE_GITHUB_TOKEN_FALLBACK_ENV,
   PARKED_AUTO_INSTALL_MESSAGE,
@@ -194,26 +198,39 @@ test('checkAppUpdate treats a 404 latest release as up to date', async () => {
   assert.equal(status.error, undefined)
 })
 
-test('offline and GitHub API failures stay a quiet no-update and do not throw', async () => {
+test('offline and GitHub API failures stay a no-update, report the failure, and do not throw', async () => {
   const checker = createAppUpdateChecker()
-  const http = await checker.check({
-    currentVersion: '0.1.1',
-    fetch: jsonFetch(500, { message: 'nope' }),
-    now: 11,
+  const seen: string[] = []
+  const stop = onEvent((event) => {
+    if (event.type === 'app-update' && event.update.error) seen.push(event.update.error)
   })
-  assert.equal(http.updateAvailable, false)
-  assert.equal(http.error, undefined)
-  assert.equal(http.latestVersion, null)
-  const network = await checker.check({
-    currentVersion: '0.1.1',
-    fetch: async () => {
-      throw new Error('offline')
-    },
-    now: 12,
-    refresh: true,
-  })
-  assert.equal(network.updateAvailable, false)
-  assert.equal(network.error, undefined)
+  try {
+    const http = await checker.check({
+      currentVersion: '0.1.1',
+      fetch: jsonFetch(500, { message: 'nope' }),
+      now: 11,
+    })
+    assert.equal(http.updateAvailable, false)
+    assert.equal(http.latestVersion, null)
+    assert.equal(http.preferredAsset, null)
+    assert.equal(http.error, APP_UPDATE_CHECK_FAILED_MESSAGE)
+    assert.equal(http.htmlUrl, APP_UPDATE_GITHUB_LATEST_RELEASE_URL)
+    assert.notEqual(http.htmlUrl, APP_UPDATE_GITHUB_RELEASES_URL)
+    const network = await checker.check({
+      currentVersion: '0.1.1',
+      fetch: async () => {
+        throw new Error('offline')
+      },
+      now: 12,
+      refresh: true,
+    })
+    assert.equal(network.updateAvailable, false)
+    assert.equal(network.error, APP_UPDATE_CHECK_FAILED_MESSAGE)
+    assert.equal(network.htmlUrl, APP_UPDATE_GITHUB_LATEST_RELEASE_URL)
+    assert.deepEqual(seen, [APP_UPDATE_CHECK_FAILED_MESSAGE, APP_UPDATE_CHECK_FAILED_MESSAGE])
+  } finally {
+    stop()
+  }
 })
 
 test('a failed refresh keeps the last good GitHub release', async () => {
@@ -230,15 +247,23 @@ test('a failed refresh keeps the last good GitHub release', async () => {
     now: 1_000,
   })
   assert.equal(first.updateAvailable, true)
+  const after: string[] = []
+  const stop = onEvent((event) => {
+    if (event.type === 'app-update') after.push(event.update.error ?? '')
+  })
   const kept = await checker.check({
     currentVersion: '0.1.1',
     fetch: fetchImpl,
     now: 2_000,
     refresh: true,
   })
+  stop()
+  assert.deepEqual(after, [])
   assert.equal(kept.updateAvailable, true)
   assert.equal(kept.latestVersion, '0.2.0')
   assert.equal(kept.error, undefined)
+  assert.equal(kept.preferredAsset?.url, first.preferredAsset?.url)
+  assert.match(kept.preferredAsset?.url ?? '', /\.dmg$/)
 })
 
 test('withTimeout rejects a hung promise instead of waiting forever', async () => {
@@ -290,7 +315,8 @@ test('a hung GitHub fetch times out as a quiet no-update', async () => {
   })
   assert.ok(Date.now() - started < 500, `hung fetch took ${Date.now() - started}ms; expected a hard timeout`)
   assert.equal(status.updateAvailable, false)
-  assert.equal(status.error, undefined)
+  assert.equal(status.error, APP_UPDATE_CHECK_FAILED_MESSAGE)
+  assert.equal(status.htmlUrl, APP_UPDATE_GITHUB_LATEST_RELEASE_URL)
 })
 
 test('a hung GitHub response body times out as a quiet no-update', async () => {
@@ -308,7 +334,8 @@ test('a hung GitHub response body times out as a quiet no-update', async () => {
   })
   assert.ok(Date.now() - started < 500, `hung body took ${Date.now() - started}ms; expected a hard timeout`)
   assert.equal(status.updateAvailable, false)
-  assert.equal(status.error, undefined)
+  assert.equal(status.error, APP_UPDATE_CHECK_FAILED_MESSAGE)
+  assert.equal(status.htmlUrl, APP_UPDATE_GITHUB_LATEST_RELEASE_URL)
 })
 
 test('a local feed overrides the GitHub check except on a packaged Developer ID build', async () => {

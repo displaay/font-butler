@@ -23,6 +23,7 @@ import { FinderSyncEnableButton } from '@/components/FinderSyncEnable'
 import { FolderRelinkDialog } from '@/components/FolderRelinkDialog'
 import { FolderSetupDialog } from '@/components/FolderSetupDialog'
 import { AppUpdateCard } from '@/components/AppUpdateCard'
+import type { AppUpdateInstallPhase } from '@/lib/app-update'
 import { RetailDisableDialog } from '@/components/RetailDisableDialog'
 import { RetailPane } from '@/components/RetailPane'
 import {
@@ -242,6 +243,7 @@ export function SettingsDialog({
   onDestinationsChange,
   appUpdate = null,
   checkingAppUpdate = false,
+  appUpdateInstallPhase,
   onCheckAppUpdate,
   highlightAppUpdate = false,
   highlightWatchFolders = false,
@@ -259,6 +261,7 @@ export function SettingsDialog({
   onDestinationsChange?: (destinations: DestinationCapability[]) => void
   appUpdate?: AppUpdateStatus | null
   checkingAppUpdate?: boolean
+  appUpdateInstallPhase?: AppUpdateInstallPhase
   onCheckAppUpdate?: (refresh?: boolean) => void
   highlightAppUpdate?: boolean
   highlightWatchFolders?: boolean
@@ -537,6 +540,7 @@ export function SettingsDialog({
                   onSave={save}
                   appUpdate={appUpdate}
                   checkingAppUpdate={checkingAppUpdate}
+                  appUpdateInstallPhase={appUpdateInstallPhase}
                   onCheckAppUpdate={onCheckAppUpdate}
                   highlightAppUpdate={highlightAppUpdate}
                   onStartOnboarding={onStartOnboarding}
@@ -648,6 +652,7 @@ function GeneralPane({
   onSave,
   appUpdate,
   checkingAppUpdate,
+  appUpdateInstallPhase,
   onCheckAppUpdate,
   highlightAppUpdate,
   onStartOnboarding,
@@ -658,6 +663,7 @@ function GeneralPane({
   onSave: (patch: SettingsPatch) => Promise<void>
   appUpdate: AppUpdateStatus | null
   checkingAppUpdate: boolean
+  appUpdateInstallPhase?: AppUpdateInstallPhase
   onCheckAppUpdate?: (refresh?: boolean) => void
   highlightAppUpdate: boolean
   onStartOnboarding?: () => void
@@ -726,6 +732,7 @@ function GeneralPane({
         <AppUpdateCard
           status={appUpdate}
           checking={checkingAppUpdate}
+          installPhase={appUpdateInstallPhase}
           onCheck={onCheckAppUpdate ? () => onCheckAppUpdate(true) : undefined}
         />
       </div>

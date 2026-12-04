@@ -93,7 +93,7 @@ import {
   unreadActivityCount,
   unreadOperationIdsToMark,
 } from '@/lib/activityInbox'
-import { appUpdateInstallFromMain } from '@/lib/app-update'
+import { appUpdateInstallFromMain, appUpdateManualDownloadUrl } from '@/lib/app-update'
 import {
   addCompareFamilies,
   addDroppedFiles,
@@ -599,6 +599,13 @@ function AppShell() {
     }
   }
 
+  function revealAppUpdateFailure() {
+    setSettingsFocusWatchFolders(false)
+    setSettingsFocusFinderSync(false)
+    setSettingsFocusAppUpdate(true)
+    setSettingsOpen(true)
+  }
+
   async function installAppUpdate() {
     const phase = appUpdateInstallPhase.current
     if (phase === 'downloading' || phase === 'verifying' || phase === 'installing' || phase === 'opening') {
@@ -625,10 +632,12 @@ function AppShell() {
       const error = result?.error || 'The update could not be installed.'
       appUpdateInstallPhase.current = 'error'
       setAppUpdateInstall({ phase: 'error', error })
+      revealAppUpdateFailure()
     } catch (error) {
       const message = error instanceof Error ? error.message : 'The update could not be installed.'
       appUpdateInstallPhase.current = 'error'
       setAppUpdateInstall({ phase: 'error', error: message })
+      revealAppUpdateFailure()
     }
   }
 
@@ -1027,6 +1036,12 @@ function AppShell() {
       appUpdateInstallEpoch.current += 1
       appUpdateInstallPhase.current = next.phase
       setAppUpdateInstall(next)
+      if (next.phase === 'error') {
+        setSettingsFocusWatchFolders(false)
+        setSettingsFocusFinderSync(false)
+        setSettingsFocusAppUpdate(true)
+        setSettingsOpen(true)
+      }
     })
     const epoch = appUpdateInstallEpoch.current
     void window.fontButlerDesktop?.getAppUpdateInstallState?.().then((state) => {
@@ -2702,6 +2717,7 @@ function AppShell() {
     }
   }
 
+  const appUpdateManual = appUpdateManualDownloadUrl(appUpdate)
   const selectedProject = projects.find((item) => item.id === projectFilter) ?? null
   const selectedSmartProject = selectedProject && isSmartProject(selectedProject) ? selectedProject : null
   const editingSmartProject = projects.find((item) => item.id === smartEditorId) ?? null
@@ -2817,6 +2833,9 @@ function AppShell() {
           counts={tabCounts}
           activityUnread={activityUnread}
           hasAppUpdate={Boolean(appUpdate?.updateAvailable)}
+          appUpdateCheckFailed={Boolean(appUpdate?.error) && !appUpdate?.updateAvailable}
+          appUpdateManualUrl={appUpdateManual.url}
+          appUpdateManualAssetKnown={appUpdateManual.assetKnown}
           hasFontUpdates={allUpdates.length > 0}
           searching={searching}
           retailPending={retailUpdateCount(retail)}
@@ -2834,7 +2853,7 @@ function AppShell() {
             void installAppUpdate()
           }}
           onOpenSettings={() => {
-            setSettingsFocusAppUpdate(Boolean(appUpdate?.updateAvailable))
+            setSettingsFocusAppUpdate(Boolean(appUpdate?.updateAvailable) || Boolean(appUpdate?.error))
             setSettingsFocusWatchFolders(false)
             setSettingsFocusFinderSync(false)
             setSettingsOpen(true)
@@ -4035,6 +4054,7 @@ function AppShell() {
           onDestinationsChange={applyAdobeAvailability}
           appUpdate={appUpdate}
           checkingAppUpdate={checkingAppUpdate}
+          appUpdateInstallPhase={appUpdateInstall.phase}
           onCheckAppUpdate={(refresh) => void loadAppUpdate(refresh)}
           highlightAppUpdate={settingsFocusAppUpdate}
           highlightWatchFolders={settingsFocusWatchFolders}
