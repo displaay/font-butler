@@ -652,6 +652,98 @@ test('open tester menus scroll inside the viewport', async () => {
   }
 })
 
+test('arrow keys move through a capped instance menu and scroll the focused row into view', async () => {
+  previewPayload = {
+    faces: [],
+    format: 'ttf',
+    axes: [{ tag: 'wght', name: 'Weight', min: 100, default: 400, max: 900 }],
+    namedInstances: Array.from({ length: 12 }, (_, index) => ({
+      name: `Style ${index}`,
+      coordinates: { wght: 400 },
+    })),
+    features: [],
+    characterSet: [65],
+  }
+  const item = entry('installed')
+  item.installedPath = '/Library/Fonts/LiberationSans-Regular.ttf'
+  const host = await mount(
+    createElement(SpecimenWorkspace, {
+      entry: item,
+      specimen: { ...DEFAULT_SPECIMEN },
+      onSpecimenChange: () => {},
+      size: 'large',
+    }),
+  )
+  const scrollHeight = Object.getOwnPropertyDescriptor(view.Element.prototype, 'scrollHeight')
+  const previousScrollIntoView = view.HTMLElement.prototype.scrollIntoView
+  const scrolled: Array<{ item: HTMLElement; options: ScrollIntoViewOptions | undefined }> = []
+  const previousHeight = view.innerHeight
+  try {
+    await flush()
+    Object.defineProperty(view.Element.prototype, 'scrollHeight', {
+      configurable: true,
+      get() {
+        return this.getAttribute('role') === 'menu' ? 900 : 0
+      },
+    })
+    view.HTMLElement.prototype.scrollIntoView = function scrollIntoView(options?: ScrollIntoViewOptions) {
+      scrolled.push({ item: this, options })
+    }
+    view.innerHeight = 220
+    const controls = host.host.querySelector('[data-tester-controls]')
+    const trigger = buttonNamed(controls!, 'Default')!
+    trigger.getBoundingClientRect = () =>
+      ({
+        top: 180,
+        bottom: 208,
+        left: 16,
+        right: 100,
+        width: 84,
+        height: 28,
+        x: 16,
+        y: 180,
+        toJSON() {
+          return {}
+        },
+      }) as DOMRect
+    await act(async () => trigger.click())
+    const menu = document.querySelector('[aria-label="Instance"]') as HTMLElement
+    assert.equal(menu.getAttribute('role'), 'menu')
+    assert.ok(Number.parseFloat(menu.style.maxHeight) < 900)
+    const items = [...menu.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
+    assert.ok(items.length > 8)
+    const checked = items.find((entry) => entry.getAttribute('aria-checked') === 'true')
+    assert.equal(document.activeElement, checked)
+    async function press(key: string) {
+      await act(async () => {
+        menu.dispatchEvent(new view.KeyboardEvent('keydown', { key, bubbles: true }))
+      })
+    }
+    const last = items[items.length - 1]!
+    for (let step = 0; step < items.length - 1; step += 1) await press('ArrowDown')
+    assert.equal(document.activeElement, last)
+    assert.equal(scrolled.at(-1)?.item, last)
+    assert.deepEqual(scrolled.at(-1)?.options, { block: 'nearest' })
+    await press('ArrowDown')
+    assert.equal(document.activeElement, items[0])
+    await press('ArrowUp')
+    assert.equal(document.activeElement, last)
+    await press('Home')
+    assert.equal(document.activeElement, items[0])
+    assert.equal(scrolled.at(-1)?.item, items[0])
+    await press('End')
+    assert.equal(document.activeElement, last)
+    assert.equal(scrolled.at(-1)?.item, last)
+    await press('Escape')
+    assert.equal(document.activeElement, trigger)
+  } finally {
+    if (scrollHeight) Object.defineProperty(view.Element.prototype, 'scrollHeight', scrollHeight)
+    view.HTMLElement.prototype.scrollIntoView = previousScrollIntoView
+    view.innerHeight = previousHeight
+    await host.unmount()
+  }
+})
+
 function installReadyFaces(families: string[]) {
   Object.defineProperty(document, 'fonts', {
     configurable: true,

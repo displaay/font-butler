@@ -517,6 +517,17 @@ export function SpecimenWorkspace({
   )
 }
 
+const MENU_ITEM_SELECTOR = '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]'
+
+function menuItems(panel: HTMLElement): HTMLElement[] {
+  return Array.from(panel.querySelectorAll<HTMLElement>(MENU_ITEM_SELECTOR))
+}
+
+function focusMenuItem(item: HTMLElement) {
+  item.focus()
+  item.scrollIntoView({ block: 'nearest' })
+}
+
 function useAnchoredPopover() {
   const [open, setOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -543,8 +554,16 @@ function useAnchoredPopover() {
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place)
     if (panel) observer?.observe(panel)
     window.addEventListener('resize', place)
-    const focusable = panel?.querySelector<HTMLElement>('button, input, textarea, [href]')
-    ;(focusable ?? panel)?.focus()
+    if (panel?.getAttribute('role') === 'menu') {
+      const items = menuItems(panel)
+      const checked = items.find((item) => item.getAttribute('aria-checked') === 'true')
+      const initial = checked ?? items[0]
+      if (initial) focusMenuItem(initial)
+      else panel.focus()
+    } else {
+      const focusable = panel?.querySelector<HTMLElement>('button, input, textarea, [href]')
+      ;(focusable ?? panel)?.focus()
+    }
 
     function onKey(event: KeyboardEvent) {
       if (event.key === 'Escape') {
@@ -552,6 +571,32 @@ function useAnchoredPopover() {
         event.stopPropagation()
         setOpen(false)
         trigger?.focus()
+        return
+      }
+      if (
+        panel?.getAttribute('role') === 'menu' &&
+        (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End')
+      ) {
+        const items = menuItems(panel)
+        if (items.length === 0) return
+        event.preventDefault()
+        event.stopPropagation()
+        const index = items.indexOf(document.activeElement as HTMLElement)
+        const last = items.length - 1
+        const next =
+          event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? last
+              : event.key === 'ArrowDown'
+                ? index < 0
+                  ? 0
+                  : (index + 1) % items.length
+                : index < 0
+                  ? last
+                  : (index - 1 + items.length) % items.length
+        const item = items[next]
+        if (item) focusMenuItem(item)
         return
       }
       if (event.key !== 'Tab' || !panel) return
