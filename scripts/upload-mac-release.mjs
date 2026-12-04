@@ -16,19 +16,7 @@ What is new in 0.4.4:
 
 Redesigned Settings dialog with 13 lightweight subcategories (#131), Grid View with Soft Tile cards (#132), redesigned list and text previews and top toolbar (#134), a new font detail panel and a compact Tester (#138), a lighter sidebar with an Activity bell and an Activity page (#137), and the projects sort menu stays inside the window (#133). The update check now runs in the main app process against a static latest-mac.json feed, so Cuttler no longer calls api.github.com from a helper (#139).
 
-If you are on Font Buttler 0.3.8 or earlier, download this version manually once and replace the app. Those builds were ad-hoc signed, and their Update badge does not install. After this signed version is the one you run, later releases install from the Update badge next to Settings.
-
-Uninstall and unlink removes an installed font from the library and leaves its source file on disk. It is on the font card menu, the selection bar, and the inspector, asks first, and is recorded in Activity. Watch folders do not import that file again until you add it back (#73).
-
-The Activity count in the sidebar is hidden until you check Show total (#73).
-
-Settings shows a Trials label for the Displaay retail trial and Valid token once a retail token is checked (#73).
-
-The drop overlay appears only when you drag font files, and no longer gets stuck (#73).
-
-Variable fonts that mix upright and italic instances, such as Bagoss Collection VF, morph smoothly on hover (#73).
-
-Retail sync, updates, and uninstalls are recorded in Activity (#73).`
+If you are on Font Buttler 0.3.8 or earlier, download this version manually once and replace the app. Those builds were ad-hoc signed, and their Update badge does not install. After this signed version is the one you run, later releases install from the Update badge next to Settings.`
 
 export function missingTagMessage(tag) {
   return `Tag ${tag} is not on origin. Create it from the release commit and push it before uploading:\n  git tag ${tag}\n  git push origin ${tag}`
