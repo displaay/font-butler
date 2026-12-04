@@ -411,12 +411,12 @@ function storedGroupIds(): string[] {
   return parsed.map((group) => `${group.id}:${group.visible ? 'shown' : 'hidden'}`)
 }
 
-function dispatchDrag(target: Element, type: string, clientY = 0) {
+function dispatchDrag(target: Element, type: string, clientY = 0, clientX = 12) {
   const event = new dom.DragEvent(type, {
     bubbles: true,
     cancelable: true,
   })
-  Object.defineProperty(event, 'clientX', { value: 12 })
+  Object.defineProperty(event, 'clientX', { value: clientX })
   Object.defineProperty(event, 'clientY', { value: clientY })
   const store = new Map<string, string>()
   Object.defineProperty(event, 'dataTransfer', {
@@ -433,6 +433,57 @@ function dispatchDrag(target: Element, type: string, clientY = 0) {
     },
   })
   target.dispatchEvent(event)
+}
+
+function stubColumnRect(right = 240, bottom = 800) {
+  const column = document.querySelector('[data-sidebar-column]')
+  assert.ok(column, 'expected the sidebar column')
+  Object.defineProperty(column, 'getBoundingClientRect', {
+    configurable: true,
+    value: () =>
+      ({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right,
+        bottom,
+        width: right,
+        height: bottom,
+        toJSON() {
+          return {}
+        },
+      }) as DOMRect,
+  })
+  return column
+}
+
+function ColumnHarness({
+  initial,
+  onFilters,
+}: {
+  initial: LibraryFilter[]
+  onFilters?: (next: LibraryFilter[]) => void
+}) {
+  const [filters, setFilters] = React.useState(initial)
+  const [filterGroupsOpen, setFilterGroupsOpen] = React.useState(groupsOpen)
+  const [filtersPanelOpen, setFiltersPanelOpen] = React.useState(true)
+  return React.createElement(
+    'aside',
+    { className: 'sidebar-column', 'data-sidebar-column': '' },
+    React.createElement(LibraryFiltersPanel, {
+      libraryFilters: filters,
+      libraryFilterCounts: counts,
+      onLibraryFiltersChange: (next: LibraryFilter[]) => {
+        onFilters?.(next)
+        setFilters(next)
+      },
+      filterGroupsOpen,
+      onFilterGroupsOpenChange: setFilterGroupsOpen,
+      filtersPanelOpen,
+      onFiltersPanelOpenChange: setFiltersPanelOpen,
+    }),
+  )
 }
 
 function stubGroupRect(id: string, top: number, height: number) {
@@ -571,7 +622,7 @@ test('dragging a filter heading reorders visible groups and keeps hidden ones', 
   localStorage.removeItem(LIBRARY_FILTER_GROUPS_KEY)
 })
 
-test('a click, a self-drop, Escape, and a drop outside do not reorder filter groups', async () => {
+test('a click, a self-drop, Escape, and a cancelled drag do not reorder filter groups', async () => {
   localStorage.removeItem(LIBRARY_FILTER_GROUPS_KEY)
   const host = document.createElement('div')
   document.body.append(host)
@@ -625,6 +676,190 @@ test('a click, a self-drop, Escape, and a drop outside do not reorder filter gro
   await React.act(async () => {
     root.unmount()
   })
+})
+
+test('filter groups sit inside the sidebar column', async () => {
+  localStorage.removeItem(LIBRARY_FILTER_GROUPS_KEY)
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+
+  await React.act(async () => {
+    root.render(React.createElement(SidebarHarness))
+  })
+  const column = document.querySelector('[data-sidebar-column]')
+  assert.ok(column instanceof HTMLElement, 'expected the sidebar column')
+  assert.match(column.className, /\bsidebar-column\b/)
+  assert.equal(column.tagName, 'ASIDE')
+  assert.ok(column.querySelector('[data-filter-group="status"]'), 'expected filter groups inside the column')
+
+  await React.act(async () => {
+    root.unmount()
+  })
+})
+
+test('a drop that stays inside the sidebar column does not remove the group', async () => {
+  localStorage.removeItem(LIBRARY_FILTER_GROUPS_KEY)
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+
+  await React.act(async () => {
+    root.render(React.createElement(ColumnHarness, { initial: ['installed'] }))
+  })
+  stubColumnRect()
+  const initial = groupOrder()
+  const statusHeading = document.querySelector('button[aria-label="Hide status"]')
+  const typeHeading = document.querySelector('button[aria-label="Hide type"]')
+  assert.ok(statusHeading && typeHeading)
+  assert.deepEqual(pressedFilters(), ['Filter installed'])
+
+  await React.act(async () => {
+    dispatchDrag(typeHeading, 'dragstart')
+    dispatchDrag(typeHeading, 'dragend', 0, 240)
+  })
+  assert.deepEqual(groupOrder(), initial)
+  assert.equal(localStorage.getItem(LIBRARY_FILTER_GROUPS_KEY), null)
+  assert.deepEqual(pressedFilters(), ['Filter installed'])
+  assert.equal(document.querySelector('[data-dragging="true"]'), null)
+
+  await React.act(async () => {
+    dispatchDrag(statusHeading, 'dragstart')
+  })
+  await React.act(async () => {
+    window.dispatchEvent(new dom.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  })
+  await React.act(async () => {
+    dispatchDrag(statusHeading, 'dragend', 40, 480)
+  })
+  assert.deepEqual(groupOrder(), initial)
+  assert.equal(localStorage.getItem(LIBRARY_FILTER_GROUPS_KEY), null)
+
+  await React.act(async () => {
+    dispatchDrag(statusHeading, 'dragstart')
+    dispatchDrag(stubGroupRect('status', 0, 100), 'drop', 10)
+    dispatchDrag(statusHeading, 'dragend', 10, 480)
+  })
+  assert.deepEqual(groupOrder(), initial)
+  assert.equal(localStorage.getItem(LIBRARY_FILTER_GROUPS_KEY), null)
+  assert.deepEqual(pressedFilters(), ['Filter installed'])
+
+  await React.act(async () => {
+    dispatchDrag(typeHeading, 'dragstart')
+    dispatchDrag(stubGroupRect('status', 0, 100), 'dragover', 20)
+    dispatchDrag(stubGroupRect('status', 0, 100), 'drop', 20)
+    dispatchDrag(typeHeading, 'dragend', 20, 12)
+  })
+  assert.deepEqual(groupOrder(), ['type', 'status', 'source', 'destination', 'format'])
+  assert.deepEqual(storedGroupIds(), [
+    'type:shown',
+    'status:shown',
+    'source:shown',
+    'destination:shown',
+    'format:shown',
+    'classification:hidden',
+    'foundry:hidden',
+  ])
+  assert.deepEqual(pressedFilters(), ['Filter installed'])
+  assert.equal(document.querySelector('[data-dragging="true"]'), null)
+
+  await React.act(async () => {
+    root.unmount()
+  })
+  localStorage.removeItem(LIBRARY_FILTER_GROUPS_KEY)
+})
+
+test('dragging a filter group outside the sidebar column removes it', async () => {
+  localStorage.setItem(
+    LIBRARY_FILTER_GROUPS_KEY,
+    JSON.stringify([
+      { id: 'status', visible: true },
+      { id: 'classification', visible: false },
+      { id: 'type', visible: true },
+      { id: 'source', visible: true },
+      { id: 'destination', visible: true },
+      { id: 'format', visible: true },
+      { id: 'foundry', visible: false },
+    ]),
+  )
+  const seen: LibraryFilter[][] = []
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+
+  await React.act(async () => {
+    root.render(
+      React.createElement(ColumnHarness, {
+        initial: ['installed', 'vf'],
+        onFilters: (next: LibraryFilter[]) => {
+          seen.push(next)
+        },
+      }),
+    )
+  })
+  stubColumnRect()
+  const statusHeading = document.querySelector('button[aria-label="Hide status"]')
+  assert.ok(statusHeading, 'expected the Status heading')
+  assert.deepEqual(groupOrder(), ['status', 'type', 'source', 'destination', 'format'])
+  assert.deepEqual(pressedFilters().sort(), ['Filter installed', 'Filter vf'])
+
+  await React.act(async () => {
+    dispatchDrag(statusHeading, 'dragstart')
+    dispatchDrag(stubGroupRect('type', 120, 80), 'dragover', 20)
+    dispatchDrag(statusHeading, 'dragend', 40, 241)
+  })
+  assert.equal(document.querySelector('[data-drop-line]'), null)
+  assert.equal(document.querySelector('[data-dragging="true"]'), null)
+  assert.deepEqual(groupOrder(), ['type', 'source', 'destination', 'format'])
+  assert.equal(document.querySelector('button[aria-label="Hide status"]'), null)
+  assert.deepEqual(storedGroupIds(), [
+    'status:hidden',
+    'classification:hidden',
+    'type:shown',
+    'source:shown',
+    'destination:shown',
+    'format:shown',
+    'foundry:hidden',
+  ])
+  assert.deepEqual(seen, [['vf']])
+  assert.deepEqual(pressedFilters(), ['Filter vf'])
+
+  await React.act(async () => {
+    buttonByLabel('Edit filters')!.click()
+  })
+  const dialogLabels = [...document.querySelectorAll('li span')]
+    .map((span) => (span.textContent ?? '').trim())
+    .filter(Boolean)
+  assert.deepEqual(dialogLabels, [
+    'Status',
+    'Classification',
+    'Type',
+    'Source',
+    'Destination',
+    'Format',
+    'Foundries',
+  ])
+  const statusSwitch = [...document.querySelectorAll('button[role="switch"]')].find(
+    (button) => button.getAttribute('aria-label') === 'Show Status',
+  )
+  const typeSwitch = [...document.querySelectorAll('button[role="switch"]')].find(
+    (button) => button.getAttribute('aria-label') === 'Show Type',
+  )
+  assert.equal(statusSwitch?.getAttribute('aria-checked'), 'false')
+  assert.equal(typeSwitch?.getAttribute('aria-checked'), 'true')
+
+  await React.act(async () => {
+    statusSwitch!.click()
+  })
+  assert.deepEqual(groupOrder(), ['status', 'type', 'source', 'destination', 'format'])
+  assert.ok(buttonByLabel('Installed'), 'expected Status back in the column')
+  assert.deepEqual(pressedFilters(), ['Filter vf'])
+  assert.deepEqual(seen, [['vf']])
+
+  await React.act(async () => {
+    root.unmount()
+  })
+  localStorage.removeItem(LIBRARY_FILTER_GROUPS_KEY)
 })
 
 test('Alt+Arrow moves a filter group and stays in sync with Edit filters', async () => {

@@ -77,6 +77,25 @@ export function readLibraryFilterGroups(storage: { getItem(key: string): string 
   }
 }
 
+/**
+ * Hide one group without moving it. Hidden groups stay in their slots so
+ * Edit filters can show them again in the same place. Returns the same
+ * array when the group is already hidden or unknown.
+ */
+export function hideLibraryFilterGroup(
+  groups: readonly LibraryFilterGroupPref[],
+  id: string,
+): LibraryFilterGroupPref[] {
+  if (!isLibraryFilterGroupId(id)) return groups as LibraryFilterGroupPref[]
+  const index = groups.findIndex((group) => group.id === id)
+  if (index < 0) return groups as LibraryFilterGroupPref[]
+  const current = groups[index]
+  if (!current?.visible) return groups as LibraryFilterGroupPref[]
+  const next = groups.slice()
+  next[index] = { ...current, visible: false }
+  return next
+}
+
 export function moveLibraryFilterGroup(
   groups: readonly LibraryFilterGroupPref[],
   fromId: string,

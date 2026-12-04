@@ -90,6 +90,7 @@ import {
   LIBRARY_FILTER_GROUPS_KEY,
   LIBRARY_FILTER_GROUP_LABELS,
   defaultLibraryFilterGroups,
+  hideLibraryFilterGroup,
   moveVisibleLibraryFilterGroup,
   readLibraryFilterGroups,
   withoutGroupFilters,
@@ -326,6 +327,13 @@ export function LibraryFiltersPanel({
   )
 }
 
+function releasedOutsideSidebar(source: Element, x: number, y: number): boolean {
+  const column = source.closest('[data-sidebar-column]')
+  if (!column) return false
+  const rect = column.getBoundingClientRect()
+  return x < rect.left || x > rect.right || y < rect.top || y > rect.bottom
+}
+
 export function LibraryFilterGroups({
   groups = defaultLibraryFilterGroups(),
   libraryFilters,
@@ -500,8 +508,16 @@ export function LibraryFilterGroups({
                   setDraggingId(pref.id)
                   setDropHint(null)
                 }}
-                onDragEnd={() => {
+                onDragEnd={(event) => {
+                  // Landing on a group clears the drag before this runs. Any
+                  // other release inside the column stays; only one outside hides it.
+                  const id = draggingRef.current
+                  const outside = releasedOutsideSidebar(event.currentTarget, event.clientX, event.clientY)
                   clearDrag()
+                  if (!id || !outside || !onReorder) return
+                  const next = hideLibraryFilterGroup(groups, id)
+                  if (next === groups) return
+                  onReorder(next)
                 }}
                 onKeyDown={(event) => {
                   if (!canReorder || !event.altKey) return
@@ -1030,6 +1046,7 @@ export function Sidebar({
 
   return (
     <aside
+      data-sidebar-column=""
       className="sidebar-column relative flex h-auto w-full min-w-0 shrink-0 flex-col overflow-visible border-b bg-sidebar text-sidebar-foreground md:h-full md:max-h-full md:border-r md:border-b-0"
       style={{ '--sidebar-width': `${sidebarResize.width}px` } as CSSProperties}
     >
