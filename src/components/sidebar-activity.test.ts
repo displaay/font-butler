@@ -491,26 +491,42 @@ test('clear all returns focus to the open popover when the list empties', async 
   await mounted.unmount()
 })
 
-test('view all activity moves focus to the activity page heading', async () => {
+function activityRouteHarness(initialTab: 'library' | 'activity') {
   const op = operation({ id: 'one', startedAt: noon(0), unread: true, familyName: 'Inter' })
-  function Harness() {
-    const [page, setPage] = React.useState(false)
+  return function Harness() {
+    const [tab, setTab] = React.useState(initialTab)
+    const [focusRequest, setFocusRequest] = React.useState(0)
     return React.createElement(
       TooltipProvider,
       null,
+      React.createElement('input', {
+        'aria-label': 'Search',
+        onChange: () => setTab('activity'),
+        ref: (node: HTMLInputElement | null) => {
+          if (!node) return
+          ;(node as HTMLInputElement & { openActivity: () => void }).openActivity = () => setTab('activity')
+        },
+      }),
       React.createElement(ActivityBell, {
         operations: [op],
-        onViewAll: () => setPage(true),
+        onViewAll: () => {
+          setTab('activity')
+          setFocusRequest((value) => value + 1)
+        },
       }),
-      page
+      tab === 'activity'
         ? React.createElement(ActivityView, {
             operations: [op],
+            focusRequest,
             onUndo: () => {},
           })
         : null,
     )
   }
-  const mounted = await mount(React.createElement(Harness))
+}
+
+test('view all activity moves focus to the activity page heading', async () => {
+  const mounted = await mount(React.createElement(activityRouteHarness('library')))
   const bell = document.querySelector('button[aria-haspopup="dialog"]')
   assert.ok(bell instanceof view.HTMLButtonElement)
   await act(async () => {
@@ -528,5 +544,57 @@ test('view all activity moves focus to the activity page heading', async () => {
   assert.equal(heading?.textContent, 'Activity')
   assert.equal(heading?.getAttribute('tabindex'), '-1')
   assert.equal(document.activeElement, heading)
+  await mounted.unmount()
+})
+
+test('view all activity focuses the heading when the page is already open', async () => {
+  const mounted = await mount(React.createElement(activityRouteHarness('activity')))
+  const search = document.querySelector('input[aria-label="Search"]')
+  assert.ok(search instanceof view.HTMLInputElement)
+  search.focus()
+  assert.equal(document.activeElement, search)
+  const bell = document.querySelector('button[aria-haspopup="dialog"]')
+  assert.ok(bell instanceof view.HTMLButtonElement)
+  await act(async () => {
+    bell.click()
+  })
+  const dialog = document.querySelector('[role="dialog"][aria-label="Activity"]')
+  assert.ok(dialog instanceof view.HTMLElement)
+  const viewAll = [...dialog.querySelectorAll('button')].find((node) => node.textContent?.includes('View all activity'))
+  assert.ok(viewAll instanceof view.HTMLButtonElement)
+  await act(async () => {
+    viewAll.click()
+  })
+  assert.equal(document.querySelector('[role="dialog"][aria-label="Activity"]'), null)
+  assert.equal(document.activeElement, document.querySelector('h1'))
+  await mounted.unmount()
+})
+
+test('search into activity keeps focus in the search field', async () => {
+  const mounted = await mount(React.createElement(activityRouteHarness('library')))
+  const search = document.querySelector('input[aria-label="Search"]')
+  assert.ok(search instanceof view.HTMLInputElement)
+  search.focus()
+  const setValue = Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, 'value')?.set
+  await act(async () => {
+    setValue?.call(search, 'inter')
+    search.dispatchEvent(new view.Event('input', { bubbles: true }))
+    search.dispatchEvent(new view.Event('change', { bubbles: true }))
+  })
+  assert.ok(document.querySelector('h1'))
+  assert.equal(document.activeElement, search)
+  await mounted.unmount()
+})
+
+test('a toast route into activity does not move focus', async () => {
+  const mounted = await mount(React.createElement(activityRouteHarness('library')))
+  const search = document.querySelector('input[aria-label="Search"]')
+  assert.ok(search instanceof view.HTMLInputElement)
+  search.focus()
+  await act(async () => {
+    ;(search as view.HTMLInputElement & { openActivity: () => void }).openActivity()
+  })
+  assert.ok(document.querySelector('h1'))
+  assert.equal(document.activeElement, search)
   await mounted.unmount()
 })

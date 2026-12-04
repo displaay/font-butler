@@ -170,6 +170,7 @@ export function ActivityView({
   query = '',
   entries = [],
   highlightId,
+  focusRequest = 0,
   onUndo,
   onMarkAllRead,
   onClearAll,
@@ -178,6 +179,7 @@ export function ActivityView({
   query?: string
   entries?: CatalogEntry[]
   highlightId?: string | null
+  focusRequest?: number
   onUndo: (id: string) => void
   onMarkAllRead?: () => void
   onClearAll?: () => void
@@ -193,8 +195,9 @@ export function ActivityView({
   }, [highlightId])
 
   useEffect(() => {
+    if (!focusRequest) return
     headingRef.current?.focus()
-  }, [])
+  }, [focusRequest])
 
   return (
     <div className="flex min-h-full flex-1 flex-col">

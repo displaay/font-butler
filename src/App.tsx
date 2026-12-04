@@ -261,6 +261,7 @@ function AppShell() {
   >(null)
   const [systemFaces, setSystemFaces] = useState<SystemFace[]>([])
   const [tab, setTab] = useState<Tab>('library')
+  const [activityFocusRequest, setActivityFocusRequest] = useState(0)
   const [query, setQuery] = useState('')
   const [searchTokens, setSearchTokens] = useState<SearchToken[]>([])
   const [selectedFamily, setSelectedFamily] = useState<string | null>(null)
@@ -2814,7 +2815,10 @@ function AppShell() {
           counts={tabCounts}
           activityOperations={operations}
           activityEntries={entries}
-          onOpenActivity={() => setTab('activity')}
+          onOpenActivity={() => {
+            setTab('activity')
+            setActivityFocusRequest((value) => value + 1)
+          }}
           onUndoActivity={(id) =>
             void run(() => api.undo(id), { pending: 'Undoing…', done: 'Undid the last change' })
           }
@@ -2994,6 +2998,7 @@ function AppShell() {
                     query={query}
                     entries={entries}
                     highlightId={highlightOperation}
+                    focusRequest={activityFocusRequest}
                     onUndo={(id) =>
                       void run(() => api.undo(id), { pending: 'Undoing…', done: 'Undid the last change' })
                     }
