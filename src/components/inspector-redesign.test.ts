@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { test } from 'node:test'
+import { mock, test } from 'node:test'
 import { Window } from 'happy-dom'
 import type { CatalogEntry, FamilyGroup, FontFaceInfo, PreviewPreferences } from '../lib/types.ts'
 import { DEFAULT_SPECIMEN } from '../lib/specimen.ts'
@@ -52,6 +52,9 @@ type PreviewPayload = {
   faces?: CatalogEntry['faces']
 }
 
+let previewFails = false
+let previewGate: Promise<void> | null = null
+
 let previewPayload: PreviewPayload = {
   faces: [],
   format: 'ttf',
@@ -69,7 +72,16 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
   let body: unknown = {}
   if (url.includes('/api/bootstrap')) body = { token: 'test-token' }
   else if (url.includes('/api/revisions')) body = { revisions: [] }
-  else if (url.includes('/api/preview-meta')) body = previewPayload
+  else if (url.includes('/api/preview-meta')) {
+    if (previewGate) await previewGate
+    if (previewFails) {
+      return new view.Response(JSON.stringify({ error: 'no preview' }), {
+        status: 500,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    body = previewPayload
+  }
   return new view.Response(JSON.stringify(body), {
     status: 200,
     headers: { 'content-type': 'application/json' },
@@ -79,7 +91,7 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
 const { createElement, act } = await import('react')
 const { createRoot } = await import('react-dom/client')
 const { Inspector, InspectorTabList } = await import('./Inspector.tsx')
-const { SpecimenWorkspace } = await import('./SpecimenWorkspace.tsx')
+const { SpecimenWorkspace, anchoredPopoverStyle } = await import('./SpecimenWorkspace.tsx')
 
 function face(styleName: string, postscriptName: string): FontFaceInfo {
   return {
@@ -138,6 +150,7 @@ async function mount(node: ReturnType<typeof createElement>) {
   })
   return {
     host,
+    root,
     async unmount() {
       await act(async () => root.unmount())
       host.remove()
@@ -188,6 +201,9 @@ test('detail tokens clear contrast floors on their fills', () => {
     ['--detail-warn', '--background', 4.5],
     ['--row-dot-idle', '--background', 3],
     ['--row-dot-installed', '--row-hover', 3],
+    ['--detail-focus-ring', '--detail-primary', 3],
+    ['--detail-focus-ring', '--detail-primary-hover', 3],
+    ['--detail-focus-ring', '--background', 3],
   ]
   for (const block of ['light', 'dark'] as const) {
     for (const [ink, fill, floor] of pairs) {
@@ -524,6 +540,313 @@ test('static fonts hide the axes trigger and keep size, line height, and reset',
     assert.ok(controls.querySelector('[aria-label="Specimen line height"]'))
     assert.ok(controls.querySelector('[aria-label="Reset"]'))
   } finally {
+    await host.unmount()
+  }
+})
+
+test('anchored popovers cap to the space above or below the trigger', () => {
+  const placed = anchoredPopoverStyle(
+    { top: 180, bottom: 208, left: 16, width: 84 },
+    { width: 800, height: 220 },
+    { width: 160, height: 900 },
+  )
+  assert.equal(placed.maxHeight, 166)
+  assert.equal(placed.top, 8)
+  assert.ok(placed.top + Math.min(900, placed.maxHeight) <= 220 - 8)
+  const below = anchoredPopoverStyle(
+    { top: 40, bottom: 68, left: 16, width: 84 },
+    { width: 800, height: 400 },
+    { width: 320, height: 900 },
+  )
+  assert.equal(below.maxHeight, 400 - 68 - 6 - 8)
+  assert.equal(below.top, 74)
+})
+
+test('open tester menus scroll inside the viewport', async () => {
+  previewPayload = {
+    faces: [],
+    format: 'ttf',
+    axes: [
+      { tag: 'opsz', name: 'Optical size', min: 14, default: 14, max: 32 },
+      { tag: 'wght', name: 'Weight', min: 100, default: 400, max: 900 },
+    ],
+    namedInstances: Array.from({ length: 30 }, (_, index) => ({
+      name: `Style ${index}`,
+      coordinates: { opsz: 14, wght: 400 },
+    })),
+    features: ['ss01', 'pnum', 'calt', 'kern', 'liga', 'smcp', 'onum', 'tnum'],
+    characterSet: [65],
+  }
+  const item = entry('installed')
+  item.installedPath = '/Library/Fonts/LiberationSans-Regular.ttf'
+  const host = await mount(
+    createElement(SpecimenWorkspace, {
+      entry: item,
+      specimen: { ...DEFAULT_SPECIMEN, size: 72, lineHeight: 1.2 },
+      onSpecimenChange: () => {},
+      size: 'large',
+      onBake: () => {},
+    }),
+  )
+  const scrollHeight = Object.getOwnPropertyDescriptor(view.Element.prototype, 'scrollHeight')
+  const previousHeight = view.innerHeight
+  const previousWidth = view.innerWidth
+  try {
+    await flush()
+    Object.defineProperty(view.Element.prototype, 'scrollHeight', {
+      configurable: true,
+      get() {
+        const role = this.getAttribute('role')
+        return role === 'menu' || role === 'dialog' ? 900 : 0
+      },
+    })
+    view.innerHeight = 220
+    view.innerWidth = 800
+    const controls = host.host.querySelector('[data-tester-controls]')
+    const trigger = buttonNamed(controls!, 'Default')!
+    trigger.getBoundingClientRect = () =>
+      ({
+        top: 180,
+        bottom: 208,
+        left: 16,
+        right: 100,
+        width: 84,
+        height: 28,
+        x: 16,
+        y: 180,
+        toJSON() {
+          return {}
+        },
+      }) as DOMRect
+    await act(async () => trigger.click())
+    const menu = document.querySelector('[aria-label="Instance"]') as HTMLElement
+    assert.equal(menu.style.overflowY, 'auto')
+    assert.equal(Number.parseFloat(menu.style.maxHeight), 166)
+    assert.equal(Number.parseFloat(menu.style.top), 8)
+    await act(async () => {
+      menu.dispatchEvent(new view.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+
+    const featuresTrigger = [...controls!.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes('Features'),
+    )!
+    featuresTrigger.getBoundingClientRect = trigger.getBoundingClientRect
+    await act(async () => featuresTrigger.click())
+    const features = document.querySelector('[aria-label="Features"]') as HTMLElement
+    await act(async () => buttonNamed(features, 'ss01')!.click())
+    assert.equal(features.style.overflowY, 'auto')
+    assert.equal(Number.parseFloat(features.style.maxHeight), 166)
+    const header = [...features.querySelectorAll('div')].find((node) => node.className.includes('top-0'))
+    const bake = [...features.querySelectorAll('div')].find(
+      (node) => node.className.includes('bottom-0') && node.textContent?.includes('Bake into'),
+    )
+    assert.match(header?.className ?? '', /sticky/)
+    assert.match(header?.className ?? '', /top-0/)
+    assert.match(bake?.className ?? '', /sticky/)
+    assert.match(bake?.className ?? '', /bottom-0/)
+  } finally {
+    if (scrollHeight) Object.defineProperty(view.Element.prototype, 'scrollHeight', scrollHeight)
+    view.innerHeight = previousHeight
+    view.innerWidth = previousWidth
+    await host.unmount()
+  }
+})
+
+function installReadyFaces(families: string[]) {
+  Object.defineProperty(document, 'fonts', {
+    configurable: true,
+    value: {
+      check: () => true,
+      load: () => Promise.resolve([]),
+      ready: Promise.resolve(),
+      addEventListener() {},
+      removeEventListener() {},
+      forEach(callback: (face: { family: string; weight: number; style: string; status: string }) => void) {
+        for (const family of families) {
+          callback({ family, weight: 400, style: 'normal', status: 'loaded' })
+        }
+      },
+      status: 'loaded',
+    },
+  })
+}
+
+function workspaceElement(
+  item: CatalogEntry,
+  onSpecimenChange: (next: PreviewPreferences) => void = () => {},
+) {
+  return createElement(SpecimenWorkspace, {
+    entry: item,
+    specimen: { ...DEFAULT_SPECIMEN, size: 72, lineHeight: 1.2 },
+    onSpecimenChange,
+    size: 'large',
+  })
+}
+
+test('switching to a static font drops the previous axes before the next load', async () => {
+  previewFails = false
+  previewGate = null
+  previewPayload = {
+    faces: [],
+    format: 'ttf',
+    axes: [{ tag: 'wght', name: 'Weight', min: 100, default: 400, max: 900 }],
+    namedInstances: [{ name: 'Regular', coordinates: { wght: 400 } }],
+    features: ['calt', 'kern'],
+    characterSet: [65],
+  }
+  installReadyFaces(['fc-var-font-installed', 'fc-static-font-installed'])
+  const variable = entry('installed')
+  variable.id = 'var-font'
+  variable.installedPath = '/Library/Fonts/Var.ttf'
+  let release = () => {}
+  const host = await mount(workspaceElement(variable))
+  try {
+    await flush()
+    const controls = host.host.querySelector('[data-tester-controls]')
+    assert.ok(buttonNamed(controls!, 'Axes'))
+    await act(async () => buttonNamed(controls!, 'Axes')!.click())
+    const weight = document.querySelector('[aria-label="Weight value"]') as HTMLInputElement
+    const setter = Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, 'value')?.set
+    await act(async () => {
+      setter?.call(weight, '700')
+      weight.dispatchEvent(new view.Event('input', { bubbles: true }))
+    })
+    assert.match(host.host.querySelector('textarea')?.style.fontVariationSettings ?? '', /wght/)
+    previewPayload = { faces: [], format: 'ttf', axes: [], namedInstances: [], features: [], characterSet: [65] }
+    previewGate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const staticFont = entry('installed')
+    staticFont.id = 'static-font'
+    staticFont.installedPath = '/Library/Fonts/Static.ttf'
+    await act(async () => {
+      host.root.render(workspaceElement(staticFont))
+    })
+    assert.equal(buttonNamed(host.host.querySelector('[data-tester-controls]')!, 'Axes'), undefined)
+    assert.equal(host.host.querySelector('textarea')?.style.fontVariationSettings ?? '', '')
+    previewGate = null
+    release()
+    await flush()
+    assert.equal(buttonNamed(host.host.querySelector('[data-tester-controls]')!, 'Axes'), undefined)
+    assert.equal(host.host.querySelector('textarea')?.style.fontVariationSettings ?? '', '')
+  } finally {
+    previewGate = null
+    release()
+    await host.unmount()
+  }
+})
+
+test('a failed preview load clears axes and variation from the previous font', async () => {
+  previewFails = false
+  previewGate = null
+  previewPayload = {
+    faces: [],
+    format: 'ttf',
+    axes: [{ tag: 'wght', name: 'Weight', min: 100, default: 400, max: 900 }],
+    namedInstances: [],
+    features: ['calt'],
+    characterSet: [65],
+  }
+  installReadyFaces(['fc-ok-font-installed', 'fc-fail-font-installed'])
+  const ok = entry('installed')
+  ok.id = 'ok-font'
+  ok.installedPath = '/Library/Fonts/Ok.ttf'
+  const host = await mount(workspaceElement(ok))
+  try {
+    await flush()
+    assert.match(host.host.querySelector('textarea')?.style.fontVariationSettings ?? '', /wght/)
+    previewFails = true
+    const failed = entry('installed')
+    failed.id = 'fail-font'
+    failed.installedPath = '/Library/Fonts/Fail.ttf'
+    await act(async () => {
+      host.root.render(workspaceElement(failed))
+    })
+    await flush()
+    assert.equal(buttonNamed(host.host.querySelector('[data-tester-controls]')!, 'Axes'), undefined)
+    assert.equal(host.host.querySelector('textarea')?.style.fontVariationSettings ?? '', '')
+  } finally {
+    previewFails = false
+    await host.unmount()
+  }
+})
+
+test('reset restores the specimen, axes, and features and cancels a pending slider persist', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  previewFails = false
+  previewGate = null
+  previewPayload = {
+    faces: [],
+    format: 'ttf',
+    axes: [{ tag: 'wght', name: 'Weight', min: 100, default: 400, max: 900 }],
+    namedInstances: [{ name: 'Regular', coordinates: { wght: 400 } }],
+    features: ['ss01', 'calt', 'kern'],
+    characterSet: [65],
+  }
+  const changes: PreviewPreferences[] = []
+  const item = entry('installed')
+  item.installedPath = '/Library/Fonts/LiberationSans-Regular.ttf'
+  const host = await mount(
+    createElement(SpecimenWorkspace, {
+      entry: item,
+      specimen: { ...DEFAULT_SPECIMEN, size: 72, lineHeight: 1.2 },
+      onSpecimenChange: (next: PreviewPreferences) => {
+        changes.push({ ...next })
+      },
+      size: 'large',
+    }),
+  )
+  try {
+    await act(async () => {
+      await Promise.resolve()
+    })
+    const controls = host.host.querySelector('[data-tester-controls]')!
+    assert.ok(buttonNamed(controls, 'Default'))
+    await act(async () => buttonNamed(controls, 'Axes')!.click())
+    const weight = document.querySelector('[aria-label="Weight value"]') as HTMLInputElement
+    const setter = Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, 'value')?.set
+    await act(async () => {
+      setter?.call(weight, '620')
+      weight.dispatchEvent(new view.Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      document.querySelector('[role="dialog"]')?.dispatchEvent(
+        new view.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      )
+    })
+    assert.ok(buttonNamed(controls, 'Custom'))
+    await act(async () => buttonNamed(controls, 'Features · 2')!.click())
+    await act(async () => buttonNamed(document.querySelector('[aria-label="Features"]')!, 'ss01')!.click())
+    await act(async () => {
+      document.querySelector('[role="dialog"]')?.dispatchEvent(
+        new view.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      )
+    })
+    assert.ok(buttonNamed(controls, 'Features · 3'))
+    const size = controls.querySelector('[aria-label="Specimen size"]') as HTMLInputElement
+    await act(async () => {
+      setter?.call(size, '90')
+      size.dispatchEvent(new view.Event('input', { bubbles: true }))
+    })
+    assert.match(controls.textContent ?? '', /90 px/)
+    const before = changes.length
+    await act(async () => {
+      controls.querySelector<HTMLButtonElement>('[aria-label="Reset"]')!.click()
+    })
+    await act(async () => {
+      t.mock.timers.tick(400)
+    })
+    const after = changes.slice(before)
+    assert.equal(after.length, 1)
+    assert.equal(after[0]?.size, DEFAULT_SPECIMEN.size)
+    assert.equal(after[0]?.lineHeight, DEFAULT_SPECIMEN.lineHeight)
+    assert.equal(after[0]?.preset, 'headline')
+    assert.ok(buttonNamed(controls, 'Default'))
+    assert.equal(buttonNamed(controls, 'Custom'), undefined)
+    assert.match(controls.textContent ?? '', /32 px/)
+    assert.ok(buttonNamed(controls, 'Features · 2'))
+  } finally {
+    t.mock.timers.reset()
     await host.unmount()
   }
 })

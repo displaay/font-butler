@@ -98,6 +98,7 @@
   --detail-chip-on: #18181b;
   --detail-chip-on-ink: #ffffff;
   --detail-warn: #92400e;
+  --detail-focus-ring: #71717a;
 }
 
 .dark {
@@ -168,6 +169,7 @@
   --detail-chip-on: #fafafa;
   --detail-chip-on-ink: #18181b;
   --detail-warn: #fbbf24;
+  --detail-focus-ring: #71717a;
 }
 
 * {

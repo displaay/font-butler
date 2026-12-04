@@ -21,6 +21,45 @@ type PreviewMeta = {
 }
 
 const DEFAULT_ON_FEATURES = new Set(['calt', 'kern', 'liga'])
+const POPOVER_MARGIN = 8
+const POPOVER_GAP = 6
+
+export function anchoredPopoverStyle(
+  rect: { top: number; bottom: number; left: number; width: number },
+  viewport: { width: number; height: number },
+  natural: { width: number; height: number },
+): { left: number; top: number; maxHeight: number } {
+  const width = natural.width || 180
+  const left = Math.min(
+    Math.max(POPOVER_MARGIN, rect.left),
+    Math.max(POPOVER_MARGIN, viewport.width - width - POPOVER_MARGIN),
+  )
+  const spaceBelow = Math.max(0, viewport.height - rect.bottom - POPOVER_GAP - POPOVER_MARGIN)
+  const spaceAbove = Math.max(0, rect.top - POPOVER_GAP - POPOVER_MARGIN)
+  const height = Math.max(0, natural.height)
+  const fitsBelow = height > 0 && height <= spaceBelow
+  const placeBelow = fitsBelow || spaceBelow >= spaceAbove
+  const maxHeight = placeBelow ? spaceBelow : spaceAbove
+  const used = height > 0 ? Math.min(height, maxHeight) : maxHeight
+  const top = placeBelow
+    ? rect.bottom + POPOVER_GAP
+    : Math.max(POPOVER_MARGIN, rect.top - POPOVER_GAP - used)
+  return { left, top, maxHeight }
+}
+
+function defaultFeatureMap(tags: string[]): Record<string, boolean> {
+  return Object.fromEntries(tags.map((tag) => [tag, DEFAULT_ON_FEATURES.has(tag)]))
+}
+
+function featureTags(features: string[] | undefined): string[] {
+  return groupOtFeatures(features ?? []).flatMap((group) => group.tags)
+}
+
+function defaultAxes(axes: FontAxisInfo[] | undefined): Record<string, number> {
+  const next: Record<string, number> = {}
+  for (const axis of axes ?? []) next[axis.tag] = axis.default
+  return next
+}
 
 const focusRing =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--background)]'
@@ -136,34 +175,28 @@ export function SpecimenWorkspace({
   const hasPreviewFile = entryHasPreviewFile(entry)
   const compareHasPreviewFile = compareEntry ? entryHasPreviewFile(compareEntry) : false
 
-  useEffect(() => {
-    if (!hasPreviewFile) {
-      setMeta(null)
-      setAxes({})
-      setFeatures({})
-      setInstanceName('Default')
-      return
-    }
+  useLayoutEffect(() => {
+    setMeta(null)
+    setAxes({})
+    setFeatures({})
+    setInstanceName('Default')
+    if (!hasPreviewFile) return
     let cancelled = false
     void api
       .previewMeta(entry.id, previewWhich)
       .then((result) => {
         if (cancelled) return
         setMeta(result)
-        const next: Record<string, number> = {}
-        for (const axis of result.axes ?? []) next[axis.tag] = axis.default
-        setAxes(next)
-        setFeatures(
-          Object.fromEntries(
-            groupOtFeatures(result.features ?? [])
-              .flatMap((group) => group.tags)
-              .map((tag) => [tag, DEFAULT_ON_FEATURES.has(tag)]),
-          ),
-        )
+        setAxes(defaultAxes(result.axes))
+        setFeatures(defaultFeatureMap(featureTags(result.features)))
         setInstanceName('Default')
       })
       .catch(() => {
-        if (!cancelled) setMeta(null)
+        if (cancelled) return
+        setMeta(null)
+        setAxes({})
+        setFeatures({})
+        setInstanceName('Default')
       })
     return () => {
       cancelled = true
@@ -325,12 +358,14 @@ export function SpecimenWorkspace({
         </label>
         {axesAvailable ? (
           <PopoverPill label="Axes" menuLabel="Axes">
-            <div className="w-[320px] p-3">
-              <div className="text-[13px] font-medium text-[var(--row-ink)]">Axes</div>
-              <p className="mt-0.5 text-[12px] text-[var(--row-meta)]">
-                Moving an axis sets the instance to Custom.
-              </p>
-              <div className="mt-3 space-y-3">
+            <div className="w-[320px]">
+              <div className="sticky top-0 z-10 bg-[var(--popover)] px-3 pt-3 pb-2">
+                <div className="text-[13px] font-medium text-[var(--row-ink)]">Axes</div>
+                <p className="mt-0.5 text-[12px] text-[var(--row-meta)]">
+                  Moving an axis sets the instance to Custom.
+                </p>
+              </div>
+              <div className="space-y-3 px-3 pb-3">
                 {(meta?.axes ?? []).map((axis) => (
                   <div key={axis.tag} className="grid grid-cols-[5.5rem_minmax(0,1fr)_3.25rem] items-center gap-2">
                     <span className="truncate text-[13px] text-[var(--row-ink)]">{axis.name || axis.tag}</span>
@@ -360,12 +395,12 @@ export function SpecimenWorkspace({
         ) : null}
         {featureGroups.length > 0 ? (
           <PopoverPill label={`Features · ${featureCount}`} menuLabel="Features">
-            <div className="w-[340px] p-3">
-              <div className="flex items-baseline justify-between gap-3">
+            <div className="w-[340px]">
+              <div className="sticky top-0 z-10 flex items-baseline justify-between gap-3 bg-[var(--popover)] px-3 pt-3 pb-2">
                 <div className="text-[13px] font-medium text-[var(--row-ink)]">Features</div>
                 <div className="text-[12px] text-[var(--row-meta)]">{featureCount} on</div>
               </div>
-              <div className="mt-3 space-y-3">
+              <div className="space-y-3 px-3 pb-3">
                 {featureGroups.map((group) => (
                   <div key={group.id}>
                     <div className="text-[10px] font-medium tracking-wide text-[var(--row-meta)] uppercase">
@@ -394,7 +429,7 @@ export function SpecimenWorkspace({
                 ))}
               </div>
               {canBake ? (
-                <div className="mt-3 border-t border-[var(--row-hairline)] pt-3">
+                <div className="sticky bottom-0 z-10 border-t border-[var(--row-hairline)] bg-[var(--popover)] px-3 pt-3 pb-3">
                   <div className="text-[12px] text-[var(--row-meta)]">Bake into…</div>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     <button
@@ -423,7 +458,20 @@ export function SpecimenWorkspace({
           type="button"
           aria-label="Reset"
           className={cn(pillClass, 'ml-auto w-7 justify-center px-0')}
-          onClick={() => onSpecimenChange({ ...DEFAULT_SPECIMEN })}
+          onClick={() => {
+            if (persistTimer.current) {
+              clearTimeout(persistTimer.current)
+              persistTimer.current = null
+            }
+            liveSizeRef.current = DEFAULT_SPECIMEN.size
+            liveLineHeightRef.current = DEFAULT_SPECIMEN.lineHeight
+            setLiveSize(DEFAULT_SPECIMEN.size)
+            setLiveLineHeight(DEFAULT_SPECIMEN.lineHeight)
+            setAxes(defaultAxes(meta?.axes))
+            setFeatures(defaultFeatureMap(featureTags(meta?.features)))
+            setInstanceName('Default')
+            onSpecimenChange({ ...DEFAULT_SPECIMEN })
+          }}
         >
           <RotateCcw className="size-3.5" />
         </button>
@@ -478,16 +526,23 @@ function useAnchoredPopover() {
     if (!open) return
     const trigger = triggerRef.current
     const panel = panelRef.current
-    if (trigger && panel) {
+    function place() {
+      if (!trigger || !panel) return
       const rect = trigger.getBoundingClientRect()
-      const width = panel.offsetWidth || 180
-      const height = panel.offsetHeight || 40
-      const left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - width - 8))
-      const below = rect.bottom + 6
-      const top = below + height > window.innerHeight - 8 ? Math.max(8, rect.top - height - 6) : below
-      panel.style.left = `${left}px`
-      panel.style.top = `${top}px`
+      const placed = anchoredPopoverStyle(
+        rect,
+        { width: window.innerWidth, height: window.innerHeight },
+        { width: panel.offsetWidth, height: panel.scrollHeight },
+      )
+      panel.style.left = `${placed.left}px`
+      panel.style.top = `${placed.top}px`
+      panel.style.maxHeight = `${placed.maxHeight}px`
+      panel.style.overflowY = 'auto'
     }
+    place()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place)
+    if (panel) observer?.observe(panel)
+    window.addEventListener('resize', place)
     const focusable = panel?.querySelector<HTMLElement>('button, input, textarea, [href]')
     ;(focusable ?? panel)?.focus()
 
@@ -521,6 +576,8 @@ function useAnchoredPopover() {
     document.addEventListener('keydown', onKey)
     document.addEventListener('pointerdown', onPointer)
     return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', place)
       document.removeEventListener('keydown', onKey)
       document.removeEventListener('pointerdown', onPointer)
     }

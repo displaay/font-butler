@@ -125,7 +125,10 @@ type SplitActionVariant = 'destructive' | 'success'
 type SplitAppearance = 'solid' | 'quiet'
 
 const menuItemFocus =
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)]'
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--background)]'
+
+const quietPrimaryFocus =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--detail-focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--background)]'
 
 const quietSplitClass: Record<SplitActionVariant, string> = {
   destructive:
@@ -181,7 +184,7 @@ function SplitActionButton({
 
   const quiet = appearance === 'quiet'
   const face = quiet ? quietSplitClass[variant] : undefined
-  const focus = quiet ? menuItemFocus : undefined
+  const focus = quiet ? (variant === 'success' ? quietPrimaryFocus : menuItemFocus) : undefined
 
   if (extras.length === 0) {
     return (
