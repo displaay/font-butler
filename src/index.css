@@ -64,12 +64,12 @@
   --sidebar-search-fill: #ffffff;
   --sidebar-search-border: #e4e4e7;
   --sidebar-search-inset: rgba(0, 0, 0, 0.04);
-  /* #A1A1AA is 2.51:1 on white: placeholder needs 4.54:1, icon and focus border need 3.00:1. */
+  /* #A1A1AA is 2.51:1 on white: placeholder needs 4.54:1, the icon needs 3.00:1. */
   --sidebar-search-placeholder: #72727b;
   --sidebar-search-icon: #92929b;
+  /* Focus indicator. #A1A1AA is 2.51:1 on white; #92929B is 3.00:1. The ring is decorative. */
   --sidebar-search-focus-border: #92929b;
-  /* #F4F4F5 is 1.07:1 on #FCFCFC. */
-  --sidebar-search-focus-ring: #909090;
+  --sidebar-search-focus-ring: #f4f4f5;
   /* #22C55E is 1.79:1 on #FCFCFC. Light mode uses the installed-green dot. */
   --activity-unread: #15803d;
   --tile: #f6f6f7;
@@ -141,7 +141,7 @@
   --sidebar-search-placeholder: #a1a1aa;
   --sidebar-search-icon: #a1a1aa;
   --sidebar-search-focus-border: #a1a1aa;
-  --sidebar-search-focus-ring: #6d6d6d;
+  --sidebar-search-focus-ring: #27272a;
   --activity-unread: #22c55e;
   --tile: #1c1c1e;
   --tile-hover: #2c2c2e;
