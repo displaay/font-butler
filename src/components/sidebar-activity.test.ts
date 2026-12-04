@@ -42,6 +42,7 @@ const React = await import('react')
 const { createRoot } = await import('react-dom/client')
 const { act } = await import('react')
 const { Sidebar } = await import('./Sidebar.tsx')
+const { ActivityBell } = await import('./ActivityBell.tsx')
 const { ActivityView } = await import('./ActivityView.tsx')
 const { TooltipProvider } = await import('./ui/tooltip.tsx')
 
@@ -394,6 +395,138 @@ test('the activity page groups events by date and keeps undo and file rows', asy
     ;[...document.querySelectorAll('button')].find((node) => node.textContent?.includes('Clear all'))?.click()
   })
   assert.deepEqual(calls, ['today', 'read', 'clear'])
+  assert.equal(document.querySelector('h1')?.getAttribute('tabindex'), '-1')
 
+  await mounted.unmount()
+})
+
+function pressTab(shiftKey = false) {
+  document.dispatchEvent(
+    new view.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true, shiftKey }),
+  )
+}
+
+test('mark all as read returns focus to the open popover and Tab stays inside', async () => {
+  const op = operation({ id: 'one', startedAt: noon(0), unread: true, familyName: 'Inter' })
+  function Harness() {
+    const [operations, setOperations] = React.useState([op])
+    return React.createElement(
+      TooltipProvider,
+      null,
+      React.createElement(ActivityBell, {
+        operations,
+        onMarkAllRead: () => setOperations(operations.map((item) => ({ ...item, unread: false }))),
+        onClearAll: () => setOperations([]),
+        onViewAll: () => {},
+      }),
+    )
+  }
+  const mounted = await mount(React.createElement(Harness))
+  const bell = document.querySelector('button[aria-haspopup="dialog"]')
+  assert.ok(bell instanceof view.HTMLButtonElement)
+  await act(async () => {
+    bell.click()
+  })
+  const dialog = document.querySelector('[role="dialog"][aria-label="Activity"]')
+  assert.ok(dialog instanceof view.HTMLElement)
+  const markAll = [...dialog.querySelectorAll('button')].find((node) => node.textContent?.includes('Mark all as read'))
+  assert.ok(markAll instanceof view.HTMLButtonElement)
+  markAll.focus()
+  await act(async () => {
+    markAll.click()
+  })
+  assert.equal(
+    [...dialog.querySelectorAll('button')].some((node) => node.textContent?.includes('Mark all as read')),
+    false,
+  )
+  assert.equal(document.activeElement, dialog)
+  ;(document.activeElement as HTMLElement).blur()
+  assert.equal(document.activeElement, document.body)
+  await act(async () => {
+    pressTab()
+  })
+  assert.ok(dialog.contains(document.activeElement))
+  assert.notEqual(document.activeElement, document.body)
+  await mounted.unmount()
+})
+
+test('clear all returns focus to the open popover when the list empties', async () => {
+  const op = operation({ id: 'one', startedAt: noon(0), unread: true, familyName: 'Inter' })
+  function Harness() {
+    const [operations, setOperations] = React.useState([op])
+    return React.createElement(
+      TooltipProvider,
+      null,
+      React.createElement(ActivityBell, {
+        operations,
+        onMarkAllRead: () => setOperations(operations.map((item) => ({ ...item, unread: false }))),
+        onClearAll: () => setOperations([]),
+        onViewAll: () => {},
+      }),
+    )
+  }
+  const mounted = await mount(React.createElement(Harness))
+  const bell = document.querySelector('button[aria-haspopup="dialog"]')
+  assert.ok(bell instanceof view.HTMLButtonElement)
+  await act(async () => {
+    bell.click()
+  })
+  const dialog = document.querySelector('[role="dialog"][aria-label="Activity"]')
+  assert.ok(dialog instanceof view.HTMLElement)
+  const clearAll = [...dialog.querySelectorAll('button')].find((node) => node.textContent?.includes('Clear all'))
+  assert.ok(clearAll instanceof view.HTMLButtonElement)
+  clearAll.focus()
+  await act(async () => {
+    clearAll.click()
+  })
+  assert.equal([...dialog.querySelectorAll('button')].some((node) => node.textContent?.includes('Clear all')), false)
+  assert.match(dialog.textContent ?? '', /No activity yet/)
+  assert.equal(document.activeElement, dialog)
+  ;(document.activeElement as HTMLElement).blur()
+  await act(async () => {
+    pressTab()
+  })
+  const viewAll = [...dialog.querySelectorAll('button')].find((node) => node.textContent?.includes('View all activity'))
+  assert.equal(document.activeElement, viewAll)
+  await mounted.unmount()
+})
+
+test('view all activity moves focus to the activity page heading', async () => {
+  const op = operation({ id: 'one', startedAt: noon(0), unread: true, familyName: 'Inter' })
+  function Harness() {
+    const [page, setPage] = React.useState(false)
+    return React.createElement(
+      TooltipProvider,
+      null,
+      React.createElement(ActivityBell, {
+        operations: [op],
+        onViewAll: () => setPage(true),
+      }),
+      page
+        ? React.createElement(ActivityView, {
+            operations: [op],
+            onUndo: () => {},
+          })
+        : null,
+    )
+  }
+  const mounted = await mount(React.createElement(Harness))
+  const bell = document.querySelector('button[aria-haspopup="dialog"]')
+  assert.ok(bell instanceof view.HTMLButtonElement)
+  await act(async () => {
+    bell.click()
+  })
+  const dialog = document.querySelector('[role="dialog"][aria-label="Activity"]')
+  assert.ok(dialog instanceof view.HTMLElement)
+  const viewAll = [...dialog.querySelectorAll('button')].find((node) => node.textContent?.includes('View all activity'))
+  assert.ok(viewAll instanceof view.HTMLButtonElement)
+  await act(async () => {
+    viewAll.click()
+  })
+  assert.equal(document.querySelector('[role="dialog"][aria-label="Activity"]'), null)
+  const heading = document.querySelector('h1')
+  assert.equal(heading?.textContent, 'Activity')
+  assert.equal(heading?.getAttribute('tabindex'), '-1')
+  assert.equal(document.activeElement, heading)
   await mounted.unmount()
 })

@@ -67,8 +67,8 @@
   /* #A1A1AA is 2.51:1 on white: placeholder needs 4.54:1, the icon needs 3.00:1. */
   --sidebar-search-placeholder: #72727b;
   --sidebar-search-icon: #92929b;
-  /* Focus indicator. #A1A1AA is 2.51:1 on white; #92929B is 3.00:1. The ring is decorative. */
-  --sidebar-search-focus-border: #92929b;
+  /* Focus indicator. #92929B is 2.81:1 against the #F4F4F5 ring. #8D8D8D is 3.32:1 on white and 3.02:1 on the ring. */
+  --sidebar-search-focus-border: #8d8d8d;
   --sidebar-search-focus-ring: #f4f4f5;
   /* #22C55E is 1.79:1 on #FCFCFC. Light mode uses the installed-green dot. */
   --activity-unread: #15803d;

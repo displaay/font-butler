@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Check, CheckCheck, ChevronDown, ChevronRight, CircleX, ListX, Undo2 } from 'lucide-react'
 import { api } from '@/lib/api'
@@ -183,6 +183,7 @@ export function ActivityView({
   onClearAll?: () => void
 }) {
   const [expanded, setExpanded] = useState<string | null>(highlightId ?? null)
+  const headingRef = useRef<HTMLHeadingElement>(null)
   const unreadCount = unreadActivityCount(operations)
   const entriesById = new Map(entries.map((entry) => [entry.id, entry]))
   const groups = groupActivityByDate(operations)
@@ -191,11 +192,15 @@ export function ActivityView({
     if (highlightId) setExpanded(highlightId)
   }, [highlightId])
 
+  useEffect(() => {
+    headingRef.current?.focus()
+  }, [])
+
   return (
     <div className="flex min-h-full flex-1 flex-col">
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-3 pt-4 pb-2">
         <div className="flex min-w-0 items-baseline gap-2">
-          <h1 className="text-[15px] font-semibold text-[var(--row-ink)]">Activity</h1>
+          <h1 ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold text-[var(--row-ink)] outline-none">Activity</h1>
           <span className="text-[13px] text-[var(--row-ink-muted)]">{activityCountLabel(unreadCount, 'unread')}</span>
         </div>
         {operations.length > 0 ? (

@@ -73,6 +73,15 @@ export function ActivityBell({
     }
   }, [open, preview.length, expanded])
 
+  useLayoutEffect(() => {
+    if (!open) return
+    const panel = panelRef.current
+    if (!panel) return
+    const active = document.activeElement
+    if (active instanceof Node && (active === panel || panel.contains(active))) return
+    panel.focus()
+  }, [open, unreadCount, operations.length])
+
   useEffect(() => {
     if (!open) return
     const panel = panelRef.current
@@ -90,9 +99,16 @@ export function ActivityBell({
         buttonRef.current?.focus()
         return
       }
-      if (!panel || (event.target !== panel && !panel.contains(event.target as Node))) return
-      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Tab') return
+      if (!panel || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Tab')) return
+      const target = event.target as Node | null
+      const inside = target === panel || (target != null && panel.contains(target))
       const items = focusableControls(panel)
+      if (!inside) {
+        event.preventDefault()
+        const edge = event.key === 'ArrowUp' || (event.key === 'Tab' && event.shiftKey) ? items.length - 1 : 0
+        ;(items[edge] ?? panel).focus()
+        return
+      }
       if (items.length === 0) {
         event.preventDefault()
         return
