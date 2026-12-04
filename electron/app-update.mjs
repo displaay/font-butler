@@ -8,7 +8,8 @@ export const APP_UPDATE_GITHUB_RELEASES_URL = `https://github.com/${OWNER}/${APP
  * Single config constant for the static app-update manifest.
  * Defaults to the static asset published alongside each GitHub Release so no
  * separate server is required, and can be pointed at another HTTPS host
- * (such as displaay.net) by changing this one URL.
+ * (such as displaay.net) by changing this one URL. A custom feed URL must be
+ * HTTPS on port 443, which the code enforces.
  */
 export const APP_UPDATE_FEED_FILE = 'latest-mac.json'
 export const APP_UPDATE_FEED_URL = `https://github.com/${OWNER}/${APP_UPDATE_GITHUB_REPO}/releases/latest/download/${APP_UPDATE_FEED_FILE}`
