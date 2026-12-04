@@ -262,6 +262,7 @@ function AppShell() {
   const [systemFaces, setSystemFaces] = useState<SystemFace[]>([])
   const [tab, setTab] = useState<Tab>('library')
   const [activityFocusRequest, setActivityFocusRequest] = useState(0)
+  const consumeActivityFocus = useCallback(() => setActivityFocusRequest(0), [])
   const [query, setQuery] = useState('')
   const [searchTokens, setSearchTokens] = useState<SearchToken[]>([])
   const [selectedFamily, setSelectedFamily] = useState<string | null>(null)
@@ -1354,6 +1355,10 @@ function AppShell() {
       setTab('library')
     }
   }, [tab, allUpdates.length, retail])
+
+  useEffect(() => {
+    if (tab !== 'activity') setActivityFocusRequest(0)
+  }, [tab])
 
   const searchTab = tabWithSearchHits({
     current: tab,
@@ -2999,6 +3004,7 @@ function AppShell() {
                     entries={entries}
                     highlightId={highlightOperation}
                     focusRequest={activityFocusRequest}
+                    onFocusHandled={consumeActivityFocus}
                     onUndo={(id) =>
                       void run(() => api.undo(id), { pending: 'Undoing…', done: 'Undid the last change' })
                     }

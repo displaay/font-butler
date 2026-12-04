@@ -504,7 +504,9 @@ function activityRouteHarness(initialTab: 'library' | 'activity') {
         onChange: () => setTab('activity'),
         ref: (node: HTMLInputElement | null) => {
           if (!node) return
-          ;(node as HTMLInputElement & { openActivity: () => void }).openActivity = () => setTab('activity')
+          const field = node as HTMLInputElement & { openActivity: () => void; leaveActivity: () => void }
+          field.openActivity = () => setTab('activity')
+          field.leaveActivity = () => setTab('library')
         },
       }),
       React.createElement(ActivityBell, {
@@ -518,6 +520,7 @@ function activityRouteHarness(initialTab: 'library' | 'activity') {
         ? React.createElement(ActivityView, {
             operations: [op],
             focusRequest,
+            onFocusHandled: () => setFocusRequest(0),
             onUndo: () => {},
           })
         : null,
@@ -567,6 +570,37 @@ test('view all activity focuses the heading when the page is already open', asyn
   })
   assert.equal(document.querySelector('[role="dialog"][aria-label="Activity"]'), null)
   assert.equal(document.activeElement, document.querySelector('h1'))
+  await mounted.unmount()
+})
+
+test('returning to activity does not reuse a consumed view-all focus request', async () => {
+  const mounted = await mount(React.createElement(activityRouteHarness('library')))
+  const search = document.querySelector('input[aria-label="Search"]')
+  assert.ok(search instanceof view.HTMLInputElement)
+  const field = search as view.HTMLInputElement & { openActivity: () => void; leaveActivity: () => void }
+  const bell = document.querySelector('button[aria-haspopup="dialog"]')
+  assert.ok(bell instanceof view.HTMLButtonElement)
+  await act(async () => {
+    bell.click()
+  })
+  const dialog = document.querySelector('[role="dialog"][aria-label="Activity"]')
+  assert.ok(dialog instanceof view.HTMLElement)
+  const viewAll = [...dialog.querySelectorAll('button')].find((node) => node.textContent?.includes('View all activity'))
+  assert.ok(viewAll instanceof view.HTMLButtonElement)
+  await act(async () => {
+    viewAll.click()
+  })
+  assert.equal(document.activeElement, document.querySelector('h1'))
+  await act(async () => {
+    field.leaveActivity()
+  })
+  assert.equal(document.querySelector('h1'), null)
+  field.focus()
+  await act(async () => {
+    field.openActivity()
+  })
+  assert.ok(document.querySelector('h1'))
+  assert.equal(document.activeElement, field)
   await mounted.unmount()
 })
 
