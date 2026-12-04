@@ -1,7 +1,7 @@
 import type { MouseEvent, PointerEvent, ReactNode } from 'react'
-import { Ellipsis } from 'lucide-react'
+import { Ellipsis, Link2 } from 'lucide-react'
 import { AaPreview, PreviewRetryBoundary } from '@/components/AaPreview'
-import { DestinationIcons, FormatBadge, InstanceInstallBadge, RetailBadge, RowStatusDot, SourceBadge, TrialBadge } from '@/components/Badges'
+import { DestinationIcons, RetailBadge, RowStatusDot, SourceBadge, TrialBadge } from '@/components/Badges'
 import { InstanceMenuItems } from '@/components/BatchActions'
 import { DisplaayMark } from '@/components/DisplaayMark'
 import { catalogFontFamily, systemFontFamily } from '@/components/FontFaceStyles'
@@ -12,7 +12,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
-import { hasInstanceMenuActions, instanceContextMenuOpen, instanceMenuPlan } from '@/lib/eligibility'
+import { hasInstanceMenuActions, instanceContextMenuOpen, instanceMenuPlan, type InstanceMenuPlan } from '@/lib/eligibility'
 import { entryHasPreviewFile } from '@/lib/group'
 import type { InstanceRow } from '@/lib/instances'
 import { formatLabel, normalizeFormat } from '@/lib/formats'
@@ -143,6 +143,17 @@ function InstanceRowMenu({
 const styleRowFocus =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--background)]'
 
+function primaryInstanceAction(
+  plan: InstanceMenuPlan,
+  actions: InstanceActions,
+  entryId: string,
+): { label: string; run: () => void } | null {
+  if (actions.uninstallOnly) return null
+  if (plan.install) return { label: 'Install instance', run: () => actions.onInstall(entryId) }
+  if (plan.activate) return { label: 'Activate instance', run: () => actions.onActivate(entryId) }
+  return null
+}
+
 function styleStatus(state: InstanceRow['installState']): 'installed' | 'deactivated' | 'idle' {
   if (state === 'installed') return 'installed'
   if (state === 'deactivated') return 'deactivated'
@@ -168,7 +179,7 @@ export function InstanceList({
   inset?: 'list' | 'text'
 }) {
   return (
-    <ul className={cn(variant === 'family' ? 'flex flex-col' : 'space-y-1 border-t px-3 py-2', className)}>
+    <ul className={cn(variant === 'family' ? 'flex flex-col' : 'detail-instance-list', className)}>
       {rows.map((row) => {
         const family = row.catalogEntryId
           ? catalogFontFamily(row.catalogEntryId)
@@ -192,6 +203,7 @@ export function InstanceList({
           >
             <button
               type="button"
+              data-instance-select=""
               disabled={!clickable}
               onClick={() => row.catalogEntryId && onSelectEntry?.(row.catalogEntryId)}
               className={cn(
@@ -253,53 +265,115 @@ export function InstanceList({
             ) : null}
           </div>
         ) : (
-          <button
-            type="button"
-            disabled={!clickable}
-            onClick={() => row.catalogEntryId && onSelectEntry?.(row.catalogEntryId)}
-            className={cn(
-              'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 ease-out motion-reduce:transition-none',
-              clickable && 'hover:bg-muted/80',
-              selected && 'bg-muted ring-1 ring-primary/30',
-              !clickable && 'cursor-default',
-              row.installState && row.installState !== 'installed' && 'opacity-80',
-            )}
-          >
-            <AaPreview
-              size="sm"
-              family={family}
-              weight={row.weight}
-              italic={row.italic}
-              variation={row.variation}
-              sample={cardPreviewSample(entry ? entryHasPreviewFile(entry) : true, row.previewSample)}
-              wait={entry ? entryHasPreviewFile(entry) : true}
-            />
-            <div className="min-w-0 flex-1">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <div className="truncate text-sm font-medium">{row.label}</div>
-                {row.format ? (
-                  <FormatBadge format={row.format} inactive={row.installState !== 'installed'} />
+          <div className="flex items-center gap-2 rounded-[8px] px-2 py-1.5">
+            <button
+              type="button"
+              data-instance-select=""
+              disabled={!clickable}
+              onClick={() => row.catalogEntryId && onSelectEntry?.(row.catalogEntryId)}
+              className={cn(
+                'flex min-w-0 flex-1 items-center gap-2.5 text-left',
+                styleRowFocus,
+                !clickable && 'cursor-default',
+              )}
+            >
+              <AaPreview
+                size="sm"
+                family={family}
+                weight={row.weight}
+                italic={row.italic}
+                variation={row.variation}
+                sample={cardPreviewSample(entry ? entryHasPreviewFile(entry) : true, row.previewSample)}
+                wait={entry ? entryHasPreviewFile(entry) : true}
+              />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[13px] font-medium text-[var(--row-ink)]">{row.label}</div>
+                {row.sublabel ? (
+                  <div className="truncate text-[12px] text-[var(--row-meta)]">{row.sublabel}</div>
                 ) : null}
               </div>
-              {row.sublabel && (
-                <div className="truncate text-xs text-muted-foreground">{row.sublabel}</div>
-              )}
-            </div>
-            {row.retailSynced ? <RetailBadge className="shrink-0" /> : null}
-            {row.retailSynced && row.retailTrial ? <TrialBadge /> : null}
-            {row.hasSource ? <SourceBadge className="shrink-0" /> : null}
-            {row.installState && row.installState !== 'installed' ? (
-              <InstanceInstallBadge state={row.installState} />
+              {row.retailSynced ? <RetailBadge className="shrink-0" /> : null}
+              {row.retailSynced && row.retailTrial ? <TrialBadge /> : null}
+              {format ? (
+                <span className="shrink-0 text-[12px] text-[var(--row-meta)]" title={formatLabel(format)}>
+                  {format.toUpperCase()}
+                </span>
+              ) : null}
+              {row.hasSource ? (
+                <Link2 className="size-3.5 shrink-0 text-[var(--row-meta)]" aria-label="Source file on disk" />
+              ) : null}
+              <DestinationIcons
+                macos={Boolean(row.macosCopy)}
+                adobe={Boolean(row.adobeCopy)}
+                className="shrink-0 text-[var(--row-meta)]"
+              />
+              {row.installState ? (
+                <span className="inline-flex shrink-0 items-center gap-1.5 text-[12px] text-[var(--row-meta)]">
+                  <RowStatusDot state={styleStatus(row.installState)} size="sm" />
+                  {instanceInstallLabel(row.installState)}
+                </span>
+              ) : null}
+            </button>
+            {entry && instanceActions ? (
+              <div className="detail-instance-actions flex shrink-0 items-center gap-1 overflow-hidden">
+                {(() => {
+                  const primary = primaryInstanceAction(
+                    instanceMenuPlan(entry, instanceActions.entries, instanceActions.adobeAvailable),
+                    instanceActions,
+                    entry.id,
+                  )
+                  if (!primary) return null
+                  return (
+                    <button
+                      type="button"
+                      className={cn(
+                        'inline-flex h-6 items-center rounded-full bg-[var(--segment-pill)] px-2 text-[12px] font-medium whitespace-nowrap text-[var(--segment-ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]',
+                        styleRowFocus,
+                      )}
+                      onClick={(event) => {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        primary.run()
+                      }}
+                    >
+                      {primary.label}
+                    </button>
+                  )
+                })()}
+                <button
+                  type="button"
+                  data-no-marquee=""
+                  aria-label={`Actions for ${row.label}`}
+                  className={cn(
+                    'inline-flex size-6 shrink-0 items-center justify-center rounded-[7px] text-[var(--row-ink-muted)] hover:bg-[var(--row-action)]',
+                    styleRowFocus,
+                  )}
+                  onClick={(event) => {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    const rect = event.currentTarget.getBoundingClientRect()
+                    event.currentTarget.parentElement?.dispatchEvent(
+                      new MouseEvent('contextmenu', {
+                        bubbles: true,
+                        cancelable: true,
+                        clientX: rect.left,
+                        clientY: rect.bottom,
+                      }),
+                    )
+                  }}
+                >
+                  <Ellipsis className="size-3.5" />
+                </button>
+              </div>
             ) : null}
-            <DestinationIcons
-              macos={Boolean(row.macosCopy)}
-              adobe={Boolean(row.adobeCopy)}
-              className="shrink-0 text-muted-foreground"
-            />
-          </button>
+          </div>
         )
         return (
-          <li key={row.key} className="relative">
+          <li
+            key={row.key}
+            className={cn('relative', !familyRow && 'detail-instance-row group')}
+            data-selected={!familyRow && selected ? 'true' : undefined}
+          >
             <PreviewRetryBoundary>
               {entry && instanceActions ? (
                 <InstanceRowMenu

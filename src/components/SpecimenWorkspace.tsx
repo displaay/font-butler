@@ -1,17 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { AlignVerticalSpaceAround, Blend, Loader2 } from 'lucide-react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Blend, ChevronDown, Loader2, RotateCcw } from 'lucide-react'
 import { catalogFontFamily } from '@/components/FontFaceStyles'
-import { DropdownActionButton } from '@/components/SplitUninstallButton'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Slider } from '@/components/ui/slider'
 import { usePreviewFontStatus } from '@/hooks/usePreviewFontReady'
 import { PreviewLoadError } from '@/components/AaPreview'
 import { api } from '@/lib/api'
 import { formatMissingCharacters, missingCodePoints } from '@/lib/coverage'
 import { entryHasPreviewFile, hasManagedInstall } from '@/lib/group'
-import { bakeableEnabledTags, groupOtFeatures } from '@/lib/otFeatures'
+import { bakeableEnabledTags, groupOtFeatures, type OtFeatureGroup } from '@/lib/otFeatures'
 import { DEFAULT_SPECIMEN, SPECIMEN_PRESETS } from '@/lib/specimen'
 import type { CatalogEntry, FontAxisInfo, PreviewPreferences } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -25,6 +21,25 @@ type PreviewMeta = {
 }
 
 const DEFAULT_ON_FEATURES = new Set(['calt', 'kern', 'liga'])
+
+const focusRing =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--background)]'
+
+const pillClass = cn(
+  'inline-flex h-7 shrink-0 items-center gap-1 rounded-[8px] bg-[var(--detail-control)] px-2.5 text-[13px] font-medium text-[var(--detail-control-ink)]',
+  focusRing,
+)
+
+function formatLineHeight(value: number): string {
+  const rounded = Math.round(value * 100) / 100
+  return Number.isInteger(rounded) ? rounded.toFixed(1) : String(rounded)
+}
+
+function featureGroupTitle(group: OtFeatureGroup): string {
+  if (group.id === 'stylistic') return 'Stylistic sets'
+  if (group.id === 'figures') return 'Figures'
+  return 'Other'
+}
 
 export function SpecimenWorkspace({
   entry,
@@ -207,65 +222,217 @@ export function SpecimenWorkspace({
     setInstanceName(name)
   }
 
+  const axesAvailable = (meta?.axes?.length ?? 0) > 0
+  const featureCount = Object.values(features).filter(Boolean).length
+  const previewFamily = previewWhich === 'installed' ? liveInstalledFamily : liveSourceFamily
+  const captionWhich = entry.previewOnly
+    ? 'Preview only'
+    : previewWhich === 'installed'
+      ? 'Installed'
+      : 'Source'
+
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap gap-1.5">
-        {(Object.keys(SPECIMEN_PRESETS) as Array<PreviewPreferences['preset']>).map((preset) => (
-          <Button
-            key={preset}
-            type="button"
-            size="sm"
-            variant={specimen.preset === preset ? 'default' : 'outline'}
-            onClick={() => applyPreset(preset)}
-          >
-            {SPECIMEN_PRESETS[preset].label}
-          </Button>
-        ))}
-        <Button
+    <div className="flex h-full min-h-0 flex-col" data-compact-tester="">
+      <div
+        className="flex h-10 shrink-0 items-center gap-2 overflow-x-auto"
+        data-tester-controls=""
+      >
+        <MenuPill label={SPECIMEN_PRESETS[specimen.preset].label} menuLabel="Preset">
+          {(close) =>
+            (Object.keys(SPECIMEN_PRESETS) as Array<PreviewPreferences['preset']>).map((preset) => (
+              <MenuChoice
+                key={preset}
+                active={specimen.preset === preset}
+                onSelect={() => {
+                  applyPreset(preset)
+                  close()
+                }}
+              >
+                {SPECIMEN_PRESETS[preset].label}
+              </MenuChoice>
+            ))
+          }
+        </MenuPill>
+        {axesAvailable ? (
+          <MenuPill label={instanceName} menuLabel="Instance">
+            {(close) => (
+              <>
+                <MenuChoice
+                  active={instanceName === 'Default'}
+                  onSelect={() => {
+                    const next: Record<string, number> = {}
+                    for (const axis of meta?.axes ?? []) next[axis.tag] = axis.default
+                    applyInstance('Default', next)
+                    close()
+                  }}
+                >
+                  Default
+                </MenuChoice>
+                {(meta?.namedInstances ?? []).map((instance) => (
+                  <MenuChoice
+                    key={instance.name}
+                    active={instanceName === instance.name}
+                    onSelect={() => {
+                      applyInstance(instance.name, instance.coordinates)
+                      close()
+                    }}
+                  >
+                    {instance.name}
+                  </MenuChoice>
+                ))}
+              </>
+            )}
+          </MenuPill>
+        ) : null}
+        <label className="flex h-7 shrink-0 items-center gap-1.5">
+          <span className="select-none text-[12px] leading-none text-[var(--row-ink)]" aria-hidden>
+            A
+          </span>
+          <input
+            type="range"
+            min={8}
+            max={160}
+            step={1}
+            value={liveSize}
+            aria-label="Specimen size"
+            className="preview-size-slider w-[88px]"
+            onChange={(event) => setLiveSlider({ size: Number(event.target.value) })}
+            onPointerUp={persistLiveSliders}
+            onKeyUp={persistLiveSliders}
+            onBlur={persistLiveSliders}
+          />
+          <span className="w-12 shrink-0 text-[12px] tabular-nums text-[var(--row-ink)]">
+            {Math.round(liveSize)} px
+          </span>
+        </label>
+        <label className="flex h-7 shrink-0 items-center gap-1.5">
+          <input
+            type="range"
+            min={0.8}
+            max={3}
+            step={0.05}
+            value={liveLineHeight}
+            aria-label="Specimen line height"
+            className="preview-size-slider w-[88px]"
+            onChange={(event) => setLiveSlider({ lineHeight: Number(event.target.value) })}
+            onPointerUp={persistLiveSliders}
+            onKeyUp={persistLiveSliders}
+            onBlur={persistLiveSliders}
+          />
+          <span className="w-8 shrink-0 text-[12px] tabular-nums text-[var(--row-ink)]">
+            {formatLineHeight(liveLineHeight)}
+          </span>
+        </label>
+        {axesAvailable ? (
+          <PopoverPill label="Axes" menuLabel="Axes">
+            <div className="w-[320px] p-3">
+              <div className="text-[13px] font-medium text-[var(--row-ink)]">Axes</div>
+              <p className="mt-0.5 text-[12px] text-[var(--row-meta)]">
+                Moving an axis sets the instance to Custom.
+              </p>
+              <div className="mt-3 space-y-3">
+                {(meta?.axes ?? []).map((axis) => (
+                  <div key={axis.tag} className="grid grid-cols-[5.5rem_minmax(0,1fr)_3.25rem] items-center gap-2">
+                    <span className="truncate text-[13px] text-[var(--row-ink)]">{axis.name || axis.tag}</span>
+                    <Slider
+                      min={axis.min}
+                      max={axis.max}
+                      step={(axis.max - axis.min) / 100 || 1}
+                      value={axes[axis.tag] ?? axis.default}
+                      aria-label={`${axis.name || axis.tag} axis`}
+                      onChange={(event) => setAxis(axis.tag, Number(event.target.value))}
+                    />
+                    <input
+                      type="number"
+                      className={cn(
+                        'h-7 w-full rounded-[8px] border-0 bg-[var(--detail-control)] px-1 text-center text-[12px] text-[var(--detail-control-ink)] tabular-nums outline-none',
+                        focusRing,
+                      )}
+                      value={axes[axis.tag] ?? axis.default}
+                      aria-label={`${axis.name || axis.tag} value`}
+                      onChange={(event) => setAxis(axis.tag, Number(event.target.value))}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </PopoverPill>
+        ) : null}
+        {featureGroups.length > 0 ? (
+          <PopoverPill label={`Features · ${featureCount}`} menuLabel="Features">
+            <div className="w-[340px] p-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <div className="text-[13px] font-medium text-[var(--row-ink)]">Features</div>
+                <div className="text-[12px] text-[var(--row-meta)]">{featureCount} on</div>
+              </div>
+              <div className="mt-3 space-y-3">
+                {featureGroups.map((group) => (
+                  <div key={group.id}>
+                    <div className="text-[10px] font-medium tracking-wide text-[var(--row-meta)] uppercase">
+                      {featureGroupTitle(group)}
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {group.tags.map((tag) => (
+                        <button
+                          key={tag}
+                          type="button"
+                          aria-pressed={Boolean(features[tag])}
+                          className={cn(
+                            'h-6 rounded-full px-2 text-[12px] font-medium',
+                            focusRing,
+                            features[tag]
+                              ? 'bg-[var(--detail-chip-on)] text-[var(--detail-chip-on-ink)]'
+                              : 'bg-[var(--detail-chip)] text-[var(--detail-chip-ink)]',
+                          )}
+                          onClick={() => setFeatures((current) => ({ ...current, [tag]: !current[tag] }))}
+                        >
+                          {tag}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {canBake ? (
+                <div className="mt-3 border-t border-[var(--row-hairline)] pt-3">
+                  <div className="text-[12px] text-[var(--row-meta)]">Bake into…</div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      className={pillClass}
+                      disabled={busy}
+                      onClick={() => onBake?.('reinstall', bakeTags)}
+                    >
+                      <Blend className="size-3.5" /> This font and reinstall
+                    </button>
+                    <button
+                      type="button"
+                      className={pillClass}
+                      disabled={busy}
+                      onClick={() => onBake?.('new-copy', bakeTags)}
+                    >
+                      New copy
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </PopoverPill>
+        ) : null}
+        <button
           type="button"
-          size="sm"
-          variant="ghost"
+          aria-label="Reset"
+          className={cn(pillClass, 'ml-auto w-7 justify-center px-0')}
           onClick={() => onSpecimenChange({ ...DEFAULT_SPECIMEN })}
         >
-          Reset
-        </Button>
+          <RotateCcw className="size-3.5" />
+        </button>
       </div>
-      {compareFamilies ? (
-        <div className="grid gap-2 md:grid-cols-2">
-          <SpecimenPane
-            label={entry.faces[0]?.familyName || 'A'}
-            family={previewWhich === 'installed' ? liveInstalledFamily : liveSourceFamily}
-            text={specimen.text}
-            size={liveSize}
-            lineHeight={liveLineHeight}
-            variation={variation}
-            features={featureSettings}
-            format={entry.format}
-            large={size === 'large'}
-            wait={hasPreviewFile}
-            sliders={{ size: liveSize, lineHeight: liveLineHeight }}
-            onSliderChange={setLiveSlider}
-            onSliderCommit={persistLiveSliders}
-            onTextChange={setSpecimenText}
-          />
-          <SpecimenPane
-            label={compareEntry?.faces[0]?.familyName || 'B'}
-            family={otherFamily}
-            text={specimen.text}
-            size={liveSize}
-            lineHeight={liveLineHeight}
-            variation={variation}
-            features={featureSettings}
-            format={compareEntry?.format}
-            large={size === 'large'}
-            wait={compareHasPreviewFile}
-            onTextChange={setSpecimenText}
-          />
-        </div>
-      ) : (
+      <div className="h-px shrink-0 bg-[var(--row-hairline)]" />
+      <div className={cn('flex min-h-0 flex-1 flex-col gap-6 overflow-auto pt-4', compareFamilies && 'md:flex-row')}>
         <SpecimenPane
-          label={entry.previewOnly ? 'Preview only' : previewWhich === 'installed' ? 'Installed' : 'Source'}
-          family={previewWhich === 'installed' ? liveInstalledFamily : liveSourceFamily}
+          label={captionWhich}
+          family={previewFamily}
           text={specimen.text}
           size={liveSize}
           lineHeight={liveLineHeight}
@@ -274,160 +441,198 @@ export function SpecimenWorkspace({
           format={entry.format}
           large={size === 'large'}
           wait={hasPreviewFile}
-          sliders={{ size: liveSize, lineHeight: liveLineHeight }}
-          onSliderChange={setLiveSlider}
-          onSliderCommit={persistLiveSliders}
           onTextChange={setSpecimenText}
         />
-      )}
-      {(meta?.axes?.length ?? 0) > 0 && (
-        <div className="space-y-2">
-          <div className="flex flex-wrap gap-1.5">
-            <Button
-              type="button"
-              size="sm"
-              variant={instanceName === 'Default' ? 'default' : 'outline'}
-              onClick={() => {
-                const next: Record<string, number> = {}
-                for (const axis of meta?.axes ?? []) next[axis.tag] = axis.default
-                applyInstance('Default', next)
-              }}
-            >
-              Default
-            </Button>
-            {(meta?.namedInstances ?? []).map((instance) => (
-              <Button
-                key={instance.name}
-                type="button"
-                size="sm"
-                variant={instanceName === instance.name ? 'default' : 'outline'}
-                onClick={() => applyInstance(instance.name, instance.coordinates)}
-              >
-                {instance.name}
-              </Button>
-            ))}
-          </div>
-          {(meta?.axes ?? []).map((axis) => (
-            <Label key={axis.tag} className="grid grid-cols-[4.5rem_1fr_3.5rem] items-center gap-2 font-normal">
-              <span className="truncate">{axis.name || axis.tag}</span>
-              <span className="flex h-8 items-center">
-                <Slider
-                  min={axis.min}
-                  max={axis.max}
-                  step={(axis.max - axis.min) / 100}
-                  value={axes[axis.tag] ?? axis.default}
-                  aria-label={`${axis.name || axis.tag} axis`}
-                  onChange={(event) => setAxis(axis.tag, Number(event.target.value))}
-                />
-              </span>
-              <Input
-                type="number"
-                className="h-8 px-1.5 text-xs tabular-nums"
-                value={axes[axis.tag] ?? axis.default}
-                onChange={(event) => setAxis(axis.tag, Number(event.target.value))}
-              />
-            </Label>
-          ))}
-        </div>
-      )}
-      {featureGroups.length > 0 && (
-        <div className="space-y-3">
-          {featureGroups.map((group) => (
-            <div key={group.id} className="space-y-1.5">
-              <div className="text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
-                {group.label}
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {group.tags.map((tag) => (
-                  <Button
-                    key={tag}
-                    type="button"
-                    size="sm"
-                    variant={features[tag] ? 'default' : 'outline'}
-                    onClick={() => setFeatures((current) => ({ ...current, [tag]: !current[tag] }))}
-                  >
-                    {tag}
-                  </Button>
-                ))}
-              </div>
-            </div>
-          ))}
-          {canBake ? (
-            <DropdownActionButton
-              busy={busy}
-              label="Bake into…"
-              icon={<Blend />}
-              items={[
-                {
-                  key: 'reinstall',
-                  label: 'This font and reinstall',
-                  onSelect: () => onBake?.('reinstall', bakeTags),
-                },
-                {
-                  key: 'new-copy',
-                  label: 'New copy',
-                  onSelect: () => onBake?.('new-copy', bakeTags),
-                },
-              ]}
-            />
-          ) : null}
-        </div>
-      )}
-      {missing.length > 0 && (
-        <p className="text-xs text-muted-foreground">
+        {compareFamilies && compareEntry ? (
+          <SpecimenPane
+            label={compareEntry.faces[0]?.familyName || 'B'}
+            family={otherFamily}
+            text={specimen.text}
+            size={liveSize}
+            lineHeight={liveLineHeight}
+            variation={variation}
+            features={featureSettings}
+            format={compareEntry.format}
+            large={size === 'large'}
+            wait={compareHasPreviewFile}
+            onTextChange={setSpecimenText}
+          />
+        ) : null}
+      </div>
+      {missing.length > 0 ? (
+        <p className="shrink-0 pt-2 text-[12px] text-[var(--row-meta)]">
           {missing.length} missing {missing.length === 1 ? 'character' : 'characters'}:{' '}
           {formatMissingCharacters(missing)}
         </p>
-      )}
+      ) : null}
     </div>
   )
 }
 
-function CompactSpecimenSlider({
-  ariaLabel,
-  min,
-  max,
-  step,
-  value,
-  onChange,
-  onCommit,
-  start,
-  end,
+function useAnchoredPopover() {
+  const [open, setOpen] = useState(false)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    if (!open) return
+    const trigger = triggerRef.current
+    const panel = panelRef.current
+    if (trigger && panel) {
+      const rect = trigger.getBoundingClientRect()
+      const width = panel.offsetWidth || 180
+      const height = panel.offsetHeight || 40
+      const left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - width - 8))
+      const below = rect.bottom + 6
+      const top = below + height > window.innerHeight - 8 ? Math.max(8, rect.top - height - 6) : below
+      panel.style.left = `${left}px`
+      panel.style.top = `${top}px`
+    }
+    const focusable = panel?.querySelector<HTMLElement>('button, input, textarea, [href]')
+    ;(focusable ?? panel)?.focus()
+
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        setOpen(false)
+        trigger?.focus()
+        return
+      }
+      if (event.key !== 'Tab' || !panel) return
+      const items = Array.from(panel.querySelectorAll<HTMLElement>('button, input, textarea, [href]'))
+      if (items.length === 0) return
+      const first = items[0]!
+      const last = items[items.length - 1]!
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+    function onPointer(event: PointerEvent) {
+      const target = event.target as Node
+      if (panel?.contains(target) || trigger?.contains(target)) return
+      setOpen(false)
+      trigger?.focus()
+    }
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('pointerdown', onPointer)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('pointerdown', onPointer)
+    }
+  }, [open])
+
+  return { open, setOpen, triggerRef, panelRef }
+}
+
+const popoverPanelClass =
+  'fixed z-50 rounded-[10px] border border-[var(--row-hairline)] bg-[var(--popover)] text-[var(--popover-foreground)] shadow-[0_8px_24px_rgba(0,0,0,0.08)] outline-none'
+
+function MenuPill({
+  label,
+  menuLabel,
+  children,
 }: {
-  ariaLabel: string
-  min: number
-  max: number
-  step: number
-  value: number
-  onChange: (value: number) => void
-  onCommit?: () => void
-  start: ReactNode
-  end?: ReactNode
+  label: string
+  menuLabel: string
+  children: (close: () => void) => ReactNode
+}) {
+  const { open, setOpen, triggerRef, panelRef } = useAnchoredPopover()
+  const panelId = useId()
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        className={pillClass}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {label}
+        <ChevronDown className="size-3.5" aria-hidden />
+      </button>
+      {open ? (
+        <div ref={panelRef} id={panelId} role="menu" aria-label={menuLabel} tabIndex={-1} className={cn(popoverPanelClass, 'min-w-40 p-1')}>
+          {children(() => {
+            setOpen(false)
+            triggerRef.current?.focus()
+          })}
+        </div>
+      ) : null}
+    </>
+  )
+}
+
+function MenuChoice({
+  active,
+  onSelect,
+  children,
+}: {
+  active?: boolean
+  onSelect: () => void
+  children: ReactNode
 }) {
   return (
-    <label className="flex h-6 min-w-0 flex-1 items-center gap-1.5" title={ariaLabel}>
-      <span className="shrink-0 select-none text-muted-foreground" aria-hidden>
-        {start}
-      </span>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        aria-label={ariaLabel}
-        className="preview-size-slider min-w-0 w-full"
-        onChange={(event) => onChange(Number(event.target.value))}
-        onPointerUp={onCommit}
-        onKeyUp={onCommit}
-        onBlur={onCommit}
-      />
-      {end ? (
-        <span className="shrink-0 select-none text-muted-foreground" aria-hidden>
-          {end}
-        </span>
+    <button
+      type="button"
+      role="menuitemradio"
+      aria-checked={Boolean(active)}
+      className={cn(
+        'flex w-full items-center rounded-md px-2 py-1.5 text-left text-[13px] text-[var(--row-ink)] hover:bg-[var(--row-hover)]',
+        focusRing,
+        active && 'bg-[var(--row-hover)] font-medium',
+      )}
+      onClick={onSelect}
+    >
+      {children}
+    </button>
+  )
+}
+
+function PopoverPill({
+  label,
+  menuLabel,
+  children,
+}: {
+  label: string
+  menuLabel: string
+  children: ReactNode
+}) {
+  const { open, setOpen, triggerRef, panelRef } = useAnchoredPopover()
+  const panelId = useId()
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        className={pillClass}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {label}
+        <ChevronDown className="size-3.5" aria-hidden />
+      </button>
+      {open ? (
+        <div
+          ref={panelRef}
+          id={panelId}
+          role="dialog"
+          aria-label={menuLabel}
+          tabIndex={-1}
+          className={popoverPanelClass}
+        >
+          {children}
+        </div>
       ) : null}
-    </label>
+    </>
   )
 }
 
@@ -441,9 +646,6 @@ function SpecimenPane({
   features,
   format,
   large,
-  sliders,
-  onSliderChange,
-  onSliderCommit,
   onTextChange,
   wait = true,
 }: {
@@ -457,9 +659,6 @@ function SpecimenPane({
   format?: string
   large?: boolean
   wait?: boolean
-  sliders?: { size: number; lineHeight: number }
-  onSliderChange?: (patch: { size?: number; lineHeight?: number }) => void
-  onSliderCommit?: () => void
   onTextChange: (text: string) => void
 }) {
   const { ready, failed, retry } = usePreviewFontStatus(family, 400, false, wait)
@@ -476,58 +675,23 @@ function SpecimenPane({
   }, [text, size, lineHeight, variation, features, large, ready])
 
   return (
-    <div className={cn('rounded-lg border bg-muted/30 p-3', large && 'min-h-[20rem] p-5')}>
-      <div className="mb-2 flex items-center gap-3">
-        <div className="min-w-0 flex-1 truncate text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
-          {label}
-          {format ? ` · ${format}` : ''}
-        </div>
-        {sliders && onSliderChange ? (
-          <div className="flex w-1/2 min-w-0 items-center gap-3">
-            <CompactSpecimenSlider
-              ariaLabel="Specimen size"
-              min={8}
-              max={160}
-              step={1}
-              value={sliders.size}
-              onChange={(value) => onSliderChange({ size: value })}
-              onCommit={onSliderCommit}
-              start={<span className="text-[9px] leading-none">A</span>}
-              end={<span className="text-xs leading-none">A</span>}
-            />
-            <CompactSpecimenSlider
-              ariaLabel="Specimen line height"
-              min={0.8}
-              max={3}
-              step={0.05}
-              value={sliders.lineHeight}
-              onChange={(value) => onSliderChange({ lineHeight: value })}
-              onCommit={onSliderCommit}
-              start={<AlignVerticalSpaceAround className="size-3" />}
-            />
-          </div>
-        ) : null}
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="mb-3 text-[11px] font-medium tracking-[0.04em] text-[var(--row-meta)] uppercase">
+        {label}
+        {format ? ` · ${format}` : ''}
       </div>
-      <div className={cn('relative', large && 'min-h-[16rem]')}>
+      <div className={cn('relative min-h-0 flex-1', large && 'min-h-[16rem]')}>
         {failed ? (
-          <div
-            className={cn(
-              'flex items-center justify-center',
-              large ? 'min-h-[16rem]' : 'min-h-[4.5rem]',
-            )}
-          >
+          <div className={cn('flex items-center justify-center', large ? 'min-h-[16rem]' : 'min-h-[4.5rem]')}>
             <PreviewLoadError onRetry={retry} />
           </div>
         ) : !ready ? (
           <div
-            className={cn(
-              'flex items-center justify-center',
-              large ? 'min-h-[16rem]' : 'min-h-[4.5rem]',
-            )}
+            className={cn('flex items-center justify-center', large ? 'min-h-[16rem]' : 'min-h-[4.5rem]')}
             role="status"
             aria-label="Loading preview"
           >
-            <Loader2 className="size-5 animate-spin text-muted-foreground/70 motion-reduce:animate-none" />
+            <Loader2 className="size-5 animate-spin text-[var(--row-meta)] motion-reduce:animate-none" />
           </div>
         ) : (
           <textarea
@@ -536,7 +700,7 @@ function SpecimenPane({
             aria-label="Specimen text"
             spellCheck={false}
             className={cn(
-              'font-preview w-full resize-none overflow-hidden bg-transparent p-0 break-words whitespace-pre-wrap outline-none',
+              'font-preview w-full resize-none overflow-hidden bg-transparent p-0 break-words whitespace-pre-wrap text-[var(--row-ink)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-inset',
               large ? 'min-h-[16rem]' : 'min-h-[4.5rem]',
             )}
             style={{

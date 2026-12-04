@@ -186,9 +186,9 @@ export function GlyphGrid({ entry }: { entry: CatalogEntry }) {
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col">
-      <div className="flex shrink-0 items-center justify-between gap-3 px-5 pt-5 pb-3">
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--row-hairline)] px-5 py-2.5">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          <p className="shrink-0 text-sm text-muted-foreground">
+          <p className="shrink-0 text-[13px] text-[var(--row-meta)]">
             {query.trim()
               ? `${shown.length.toLocaleString()} of ${points.length.toLocaleString()} ${points.length === 1 ? 'glyph' : 'glyphs'}`
               : `${points.length.toLocaleString()} ${points.length === 1 ? 'glyph' : 'glyphs'}`}
@@ -208,14 +208,14 @@ export function GlyphGrid({ entry }: { entry: CatalogEntry }) {
                 placeholder="Search"
                 aria-label="Search glyphs"
                 autoFocus
-                className="min-w-0 max-w-48 flex-1 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
+                className="h-7 min-w-0 max-w-48 flex-1 rounded-[8px] border-0 bg-[var(--detail-control)] shadow-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
               />
-              <Label className="flex shrink-0 cursor-pointer items-center gap-1.5 font-normal">
+              <Label className="flex shrink-0 cursor-pointer items-center gap-1.5 text-[13px] font-normal text-[var(--row-ink)]">
                 <input
                   type="checkbox"
                   checked={contain}
                   onChange={(event) => setContain(event.target.checked)}
-                  className="size-3.5 rounded border border-input accent-primary"
+                  className="size-3.5 rounded border border-[var(--row-meta)] accent-[var(--detail-primary)] focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)]"
                 />
                 Contain
               </Label>
@@ -223,7 +223,7 @@ export function GlyphGrid({ entry }: { entry: CatalogEntry }) {
                 type="button"
                 size="icon"
                 variant="ghost"
-                className="size-8 shrink-0"
+                className="size-7 shrink-0 rounded-[8px] bg-[var(--detail-control)] text-[var(--detail-control-ink)] hover:bg-[var(--detail-control-hover)] focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)]"
                 aria-label="Close search"
                 onClick={closeSearch}
               >
@@ -235,7 +235,7 @@ export function GlyphGrid({ entry }: { entry: CatalogEntry }) {
               type="button"
               size="icon"
               variant="ghost"
-              className="size-8 shrink-0"
+              className="size-7 shrink-0 rounded-[8px] bg-[var(--detail-control)] text-[var(--detail-control-ink)] hover:bg-[var(--detail-control-hover)] focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)]"
               aria-label="Search glyphs"
               onClick={() => setSearchOpen(true)}
             >
@@ -243,8 +243,8 @@ export function GlyphGrid({ entry }: { entry: CatalogEntry }) {
             </Button>
           )}
         </div>
-        <label className={cn('flex shrink-0 items-center gap-2 rounded-md border bg-background px-2.5', CONTROL_H)}>
-          <span className="select-none text-[10px] leading-none text-muted-foreground" aria-hidden>
+        <label className={cn('flex shrink-0 items-center gap-2 rounded-[8px] bg-[var(--detail-control)] px-2.5', CONTROL_H)}>
+          <span className="select-none text-[10px] leading-none text-[var(--row-meta)]" aria-hidden>
             A
           </span>
           <input
@@ -257,7 +257,7 @@ export function GlyphGrid({ entry }: { entry: CatalogEntry }) {
             aria-label="Glyph size"
             className="preview-size-slider w-24"
           />
-          <span className="select-none text-sm leading-none text-muted-foreground" aria-hidden>
+          <span className="select-none text-sm leading-none text-[var(--row-meta)]" aria-hidden>
             A
           </span>
         </label>
@@ -283,10 +283,10 @@ export function GlyphGrid({ entry }: { entry: CatalogEntry }) {
                       className="absolute inset-x-0 flex items-end justify-between gap-2 pb-1"
                       style={{ top, height: GLYPH_GROUP_HEADER_HEIGHT }}
                     >
-                      <h3 className="text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
+                      <h3 className="text-[10px] font-medium tracking-wide text-[var(--row-meta)] uppercase">
                         {row.label}
                       </h3>
-                      <span className="text-[10px] tabular-nums text-muted-foreground">
+                      <span className="text-[10px] tabular-nums text-[var(--row-meta)]">
                         {row.count.toLocaleString()}
                       </span>
                     </div>
@@ -365,7 +365,7 @@ function GlyphCell({
           onClick={onOpen}
           aria-label={`Open ${name}`}
           className={cn(
-            'flex w-full min-w-0 items-center justify-center rounded-md border bg-muted/30 leading-none hover:bg-muted/60',
+            'flex w-full min-w-0 items-center justify-center rounded-[8px] bg-transparent leading-none shadow-[inset_0_0_0_1px_var(--row-hairline)] hover:bg-[var(--row-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--background)]',
             !ready && 'text-transparent',
           )}
           style={{ height: cell, fontSize: glyphFontSize(cell) }}
@@ -493,7 +493,7 @@ function CopyRow({
       onClick={() => void copyText(copyValue)}
       aria-label={`Copy ${label.toLowerCase()}`}
       className={cn(
-        'group flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted/60',
+        'group flex w-full items-center gap-2 rounded-[8px] px-2 py-1.5 text-left hover:bg-[var(--row-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)]',
         preview && 'py-4',
       )}
     >

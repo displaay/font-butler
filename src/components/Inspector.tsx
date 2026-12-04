@@ -1,9 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { ArrowLeftRight, CircleMinus, FolderOpen, Link2, ListX, Loader2, Power, PowerOff, RefreshCw, Trash2, Unlink } from 'lucide-react'
+import { ArrowLeftRight, CircleMinus, Copy, FolderOpen, Link2, ListX, Loader2, Power, PowerOff, RefreshCw, Trash2, Unlink } from 'lucide-react'
+import { toast } from 'sonner'
 import { CatalogBatchButtons, SystemBatchButtons } from '@/components/BatchActions'
-import { DuplicateCopyBadges, SourceBadge, RetailBadge, StateBadges, FormatBadges, AdobeLogo, TrialBadge } from '@/components/Badges'
-import { Badge } from '@/components/ui/badge'
-import { systemFontFamily } from '@/components/FontFaceStyles'
+import { AdobeLogo, DestinationIcons, DuplicateCopyBadges, RetailBadge, RowStatusDot, TrialBadge } from '@/components/Badges'
+import { catalogFontFamily, systemFontFamily } from '@/components/FontFaceStyles'
 import { FamilyDetailsEditor } from '@/components/FamilyDetails'
 import { GlyphGrid } from '@/components/GlyphGrid'
 import { InstanceList, type InstanceActions } from '@/components/InstanceList'
@@ -18,15 +18,41 @@ import { activateActionLabel, catalogBatchPlan, deactivateActionLabel, deleteSou
 import type { InspectorDensity } from '@/lib/inspector'
 import { catalogInstanceRows, systemInstanceRows } from '@/lib/instances'
 import { mixedFormatWarning, occupyingFormats, formatSwap, formatSwapLabel, uniqueEntryFormats } from '@/lib/formats'
+import { SPECIMEN_SHORTCUT_KEY } from '@/lib/selection'
 import { collectionScopeLabel, displayStateLabel, familyCopyDestinations, needsLocateSource } from '@/lib/state'
 import { formatBytes, formatRelativeTime } from '@/lib/utils'
-import { entryHasTrackedSource, familyBadgeEntry, familyNameOf, hasManagedInstall, hasRetailSyncedSource, hasTrackedSource } from '@/lib/group'
+import { entryHasTrackedSource, familyBadgeEntry, familyNameOf, hasManagedInstall, hasRetailSyncedSource } from '@/lib/group'
 import type { CatalogBatchPlan, SystemBatchPlan } from '@/lib/batch'
 import { entryHasActiveRetailSync, type CatalogEntry, type FamilyGroup, type PreviewPreferences, type ProjectSet, type RetailSyncView, type SystemFamilyGroup } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import type { FamilyDetail } from '../../shared/family-details.ts'
 
 const SAMPLE = 'The quick brown fox jumps over the lazy type.'
+
+const quietButtonClass =
+  '!h-7 !rounded-[8px] !border-0 !bg-[var(--detail-control)] !px-2.5 !text-[13px] !font-medium !text-[var(--detail-control-ink)] !shadow-none hover:!bg-[var(--detail-control-hover)] focus-visible:!ring-2 focus-visible:!ring-[var(--tile-ring)] focus-visible:!ring-offset-2 focus-visible:!ring-offset-[var(--background)]'
+const primaryButtonClass =
+  '!h-7 !rounded-[8px] !border-0 !bg-[var(--detail-primary)] !px-2.5 !text-[13px] !font-medium !text-[var(--detail-primary-ink)] !shadow-none hover:!bg-[var(--detail-primary-hover)] focus-visible:!ring-2 focus-visible:!ring-[var(--tile-ring)] focus-visible:!ring-offset-2 focus-visible:!ring-offset-[var(--background)]'
+const dangerButtonClass =
+  '!h-7 !rounded-[8px] !border-0 !bg-[var(--detail-danger-fill)] !px-2.5 !text-[13px] !font-medium !text-[var(--detail-danger)] !shadow-none hover:!bg-[var(--detail-danger-fill-hover)] focus-visible:!ring-2 focus-visible:!ring-[var(--tile-ring)] focus-visible:!ring-offset-2 focus-visible:!ring-offset-[var(--background)]'
+
+function detailStatus(entry: CatalogEntry): 'installed' | 'deactivated' | 'idle' {
+  if (entry.previewOnly) return 'idle'
+  if (entry.status === 'deactivated') return 'deactivated'
+  if (entry.status === 'uninstalled' || entry.status === 'source-missing') {
+    return entry.installedPath || entry.disabledPath ? 'deactivated' : 'idle'
+  }
+  return 'installed'
+}
+
+async function copySourcePath(path: string) {
+  try {
+    await navigator.clipboard.writeText(path)
+    toast.message('Copied')
+  } catch {
+    toast.error('Could not copy')
+  }
+}
 
 export type InspectorPaneTab = 'details' | 'tester' | 'glyphs'
 
@@ -268,31 +294,49 @@ export function Inspector({
   )
 
   const instances = catalogInstanceRows(group, retail)
+  const badgeEntry = familyBadgeEntry(group)
+  const formats = uniqueEntryFormats(group.entries)
+  const destinations = familyCopyDestinations(group.entries)
+  const stateLabel = [displayStateLabel(badgeEntry), statusSummary].filter(Boolean).join(' · ')
   const header = (
-    <div>
+    <div className="min-w-0" data-detail-header="">
       <div className="flex items-center gap-2">
-        <h2 className="text-base font-semibold tracking-tight">{familyNameOf(entry)}</h2>
+        <h2 className="truncate text-2xl font-semibold tracking-tight text-[var(--row-ink)]">{familyNameOf(entry)}</h2>
+        {entryHasTrackedSource(entry) ? (
+          <button
+            type="button"
+            aria-label="Show source in Finder"
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-[8px] text-[var(--row-meta)] hover:bg-[var(--detail-control)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--background)]"
+            onClick={() => onReveal('source')}
+          >
+            <Link2 className="size-4" />
+          </button>
+        ) : null}
         {hasRetailSyncedSource(group, retail) ? <RetailBadge /> : null}
         {hasRetailSyncedSource(group, retail) && retail?.mode === 'trial' ? <TrialBadge /> : null}
-        {hasTrackedSource(group) ? <SourceBadge /> : null}
       </div>
-      <p className="mt-1 text-sm text-muted-foreground">
+      <p className="mt-1 text-[13px] text-[var(--row-meta)]">
         {group.instanceCount} {group.instanceCount === 1 ? 'instance' : 'instances'}
         {` · ${group.isVariable ? 'Variable' : 'Static'}`}
-        {group.entries.length > 1 ? ` · ${group.entries.length} files` : ''}
-        {statusSummary ? ` · ${statusSummary}` : ''}
+        {` · ${group.entries.length} ${group.entries.length === 1 ? 'file' : 'files'}`}
       </p>
-      <div className="mt-2 flex flex-wrap gap-1.5">
-        <FormatBadges formats={uniqueEntryFormats(group.entries)} occupying={mixedFormats} />
-        <StateBadges entry={familyBadgeEntry(group)} destinations={familyCopyDestinations(group.entries)} />
+      <div className="mt-1 flex flex-wrap items-center gap-2 text-[13px] text-[var(--row-ink)]">
+        <span className="inline-flex items-center gap-1.5">
+          <RowStatusDot state={detailStatus(badgeEntry)} />
+          <span>{stateLabel}</span>
+        </span>
+        {formats.length > 0 ? (
+          <span className="text-[var(--row-meta)]">{formats.map((format) => format.toUpperCase()).join(' · ')}</span>
+        ) : null}
+        <DestinationIcons macos={destinations.macos} adobe={destinations.adobe} className="text-[var(--row-meta)]" />
         <DuplicateCopyBadges entries={group.entries} />
         {mixedWarning ? (
-          <Badge
-            tone="accent"
+          <span
+            className="text-[var(--detail-danger)]"
             title="OpenType and TrueType copies of this family are installed. Uninstall one format."
           >
             {mixedWarning}
-          </Badge>
+          </span>
         ) : null}
       </div>
     </div>
@@ -300,48 +344,65 @@ export function Inspector({
   const notices = (
     <>
       <SourceStateCopy entry={entry} />
-      {scope && <p className="text-xs text-muted-foreground">{scope}</p>}
+      {scope && <p className="text-[13px] text-[var(--row-meta)]">{scope}</p>}
       {pinnedFor.length > 0 && (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-[13px] text-[var(--row-meta)]">
           Pinned for {pinnedFor.map((project) => project.name).join(', ')}
         </p>
       )}
     </>
   )
   const meta = (
-    <>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-        <dt className="text-muted-foreground">Source</dt>
-        <dd className="flex min-w-0 items-center gap-2">
-          <span className="truncate" title={entry.sourcePath}>
+    <dl className="space-y-2 text-[13px]">
+      <div className="flex items-baseline justify-between gap-3">
+        <dt className="shrink-0 text-[var(--row-meta)]">Source</dt>
+        <dd className="flex min-w-0 items-center justify-end gap-1.5">
+          <span className="truncate text-right font-medium text-[var(--row-ink)]" title={entry.sourcePath}>
             {entry.sourcePath}
           </span>
+          {entry.sourcePath ? (
+            <button
+              type="button"
+              aria-label="Copy source path"
+              className="inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] text-[var(--row-meta)] hover:bg-[var(--detail-control)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)]"
+              onClick={() => void copySourcePath(entry.sourcePath)}
+            >
+              <Copy className="size-3.5" />
+            </button>
+          ) : null}
           {entryHasActiveRetailSync(entry, retail) ? (
             <RetailBadge className="bg-transparent shadow-none" />
-          ) : entryHasTrackedSource(entry) ? (
-            <SourceBadge className="bg-transparent shadow-none" />
           ) : null}
         </dd>
-        <dt className="text-muted-foreground">Modified</dt>
-        <dd>{formatRelativeTime(entry.sourceMtimeMs)}</dd>
-        <dt className="text-muted-foreground">Size</dt>
-        <dd>{formatBytes(entry.sourceSize)}</dd>
-        <dt className="text-muted-foreground">Format</dt>
-        <dd className="uppercase">{entry.format}</dd>
-        <dt className="text-muted-foreground">State</dt>
-        <dd>{displayStateLabel(entry)}</dd>
-      </dl>
-    </>
+      </div>
+      {(
+        [
+          ['Modified', formatRelativeTime(entry.sourceMtimeMs)],
+          ['Size', formatBytes(entry.sourceSize)],
+          ['Format', entry.format.toUpperCase()],
+          ['State', displayStateLabel(entry)],
+        ] as const
+      ).map(([label, value]) => (
+        <div key={label} className="flex items-baseline justify-between gap-3">
+          <dt className="text-[var(--row-meta)]">{label}</dt>
+          <dd className="min-w-0 truncate text-right font-medium text-[var(--row-ink)]">{value}</dd>
+        </div>
+      ))}
+    </dl>
   )
   const files = (
-    <div className="space-y-2">
-      <h3 className="mb-2 text-sm font-medium">Instances</h3>
+    <div>
+      <div className="mb-1 flex items-baseline justify-between gap-3">
+        <h3 className="text-[13px] font-medium text-[var(--row-ink)]">Instances</h3>
+        <span className="text-[12px] text-[var(--row-meta)]">
+          {instances.length} {instances.length === 1 ? 'style' : 'styles'}
+        </span>
+      </div>
       <InstanceList
         rows={instances}
         selectedEntryId={selectedEntryId}
         onSelectEntry={onSelectEntry}
         instanceActions={instanceActions}
-        className="border-t-0 px-0 py-0"
       />
     </div>
   )
@@ -408,35 +469,35 @@ export function Inspector({
     (item): item is SplitUninstallExtra => Boolean(item),
   )
   const actions = uninstallOnly ? (
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="destructive" disabled={busy} onClick={onUninstall}>
+      <div className="flex max-w-[36rem] flex-wrap justify-end gap-1.5">
+        <Button size="sm" variant="destructive" className={dangerButtonClass} disabled={busy} onClick={onUninstall}>
           <CircleMinus /> Uninstall
         </Button>
       </div>
   ) : (
-      <div className="flex flex-wrap gap-2">
+      <div className="flex max-w-[36rem] flex-wrap justify-end gap-1.5">
         {previewOnly ? (
           <>
-            <Button size="sm" variant="outline" onClick={onOpenWithPreview}>
+            <Button size="sm" variant="outline" className={quietButtonClass} onClick={onOpenWithPreview}>
               Open specimen
             </Button>
             {needsLocateSource(entry) && onLocateSource && (
-              <Button size="sm" variant="outline" onClick={onLocateSource}>
+              <Button size="sm" variant="outline" className={quietButtonClass} onClick={onLocateSource}>
                 Locate source…
               </Button>
             )}
-            <Button size="sm" variant="outline" disabled={busy} onClick={onForget}>
+            <Button size="sm" variant="outline" className={quietButtonClass} disabled={busy} onClick={onForget}>
               <ListX /> {forgetSourcesLabel(1, false)}
             </Button>
           </>
         ) : entry.status === 'source-missing' ? (
           <>
             {onLocateSource && (
-              <Button size="sm" onClick={onLocateSource}>
+              <Button size="sm" className={primaryButtonClass} onClick={onLocateSource}>
                 Locate source…
               </Button>
             )}
-            <Button size="sm" variant="destructive" disabled={busy} onClick={onForget}>
+            <Button size="sm" variant="destructive" className={dangerButtonClass} disabled={busy} onClick={onForget}>
               <ListX /> {forgetSourcesLabel(1, false)}
             </Button>
           </>
@@ -446,6 +507,7 @@ export function Inspector({
               <Button
                 size="sm"
                 variant="accent"
+                className={primaryButtonClass}
                 disabled={busy}
                 onClick={onReinstall}
               >
@@ -453,13 +515,14 @@ export function Inspector({
               </Button>
             )}
             {plan.repair > 0 && onRepair && (
-              <Button size="sm" variant="outline" disabled={busy} onClick={onRepair}>
+              <Button size="sm" variant="outline" className={quietButtonClass} disabled={busy} onClick={onRepair}>
                 <RefreshCw /> Reinstall installed version
               </Button>
             )}
             {plan.install > 0 && (
               <SplitInstallButton
                 busy={busy}
+                appearance="quiet"
                 label={plan.installMissing ? 'Install missing styles' : 'Install'}
                 extras={[
                   {
@@ -472,71 +535,73 @@ export function Inspector({
               />
             )}
             {plan.activate > 0 && (
-              <Button size="sm" disabled={busy} onClick={onActivate}>
+              <Button size="sm" className={primaryButtonClass} disabled={busy} onClick={onActivate}>
                 <Power /> {activateActionLabel(plan)}
               </Button>
             )}
             {swap && onFormatSwap ? (
-              <Button size="sm" disabled={busy} onClick={onFormatSwap}>
+              <Button size="sm" className={quietButtonClass} disabled={busy} onClick={onFormatSwap}>
                 <ArrowLeftRight /> {formatSwapLabel(swap)}
               </Button>
             ) : null}
             {plan.adobeInstall > 0 && onInstallToAdobe ? (
-              <Button size="sm" variant="outline" disabled={busy} onClick={onInstallToAdobe}>
+              <Button size="sm" variant="outline" className={quietButtonClass} disabled={busy} onClick={onInstallToAdobe}>
                 <AdobeLogo className="size-3.5" /> Install to Adobe folder
               </Button>
             ) : null}
             {onSwitch && (
-              <Button size="sm" disabled={busy} onClick={onSwitch}>
+              <Button size="sm" className={quietButtonClass} disabled={busy} onClick={onSwitch}>
                 <ArrowLeftRight /> Switch
               </Button>
             )}
             {plan.deactivate > 0 && (
-              <Button size="sm" variant="outline" disabled={busy} onClick={onDeactivate}>
+              <Button size="sm" variant="outline" className={quietButtonClass} disabled={busy} onClick={onDeactivate}>
                 <PowerOff /> {deactivateActionLabel(plan)}
               </Button>
             )}
             {plan.uninstall > 0 && (
               <SplitUninstallButton
                 busy={busy}
+                appearance="quiet"
                 uninstallLabel="Uninstall"
                 extras={uninstallExtras}
                 onUninstall={onUninstall}
               />
             )}
             {plan.uninstallAndUnlink > 0 && onUninstallAndUnlink ? (
-              <Button size="sm" variant="destructive" disabled={busy} onClick={onUninstallAndUnlink}>
+              <Button size="sm" variant="destructive" className={dangerButtonClass} disabled={busy} onClick={onUninstallAndUnlink}>
                 <Unlink /> Uninstall and unlink
               </Button>
             ) : null}
             {plan.uninstall === 0 && plan.uninstallAndRemove > 0 && onUninstallAndRemove ? (
-              <Button size="sm" variant="destructive" disabled={busy} onClick={onUninstallAndRemove}>
+              <Button size="sm" variant="destructive" className={dangerButtonClass} disabled={busy} onClick={onUninstallAndRemove}>
                 <Trash2 /> Uninstall and delete sources
               </Button>
             ) : null}
             {plan.forget > 0 && (
-              <Button size="sm" variant="outline" disabled={busy} onClick={onForget}>
+              <Button size="sm" variant="outline" className={quietButtonClass} disabled={busy} onClick={onForget}>
                 <ListX /> {forgetSourcesLabel(plan.forget, false)}
               </Button>
             )}
             {plan.uninstall === 0 && onDeleteFiles && plan.deleteFiles > 0 && (
-              <Button size="sm" variant="destructive" disabled={busy} onClick={onDeleteFiles}>
+              <Button size="sm" variant="destructive" className={dangerButtonClass} disabled={busy} onClick={onDeleteFiles}>
                 <Trash2 /> {deleteSourcesLabel(plan.deleteFiles, false)}
               </Button>
             )}
             {unlinked && onLinkSource && (
-              <Button size="sm" variant="outline" onClick={onLinkSource}>
+              <Button size="sm" variant="outline" className={quietButtonClass} onClick={onLinkSource}>
                 <Link2 /> Link source…
               </Button>
             )}
             {needsLocateSource(entry) && !unlinked && onLocateSource && (
-              <Button size="sm" variant="outline" onClick={onLocateSource}>
+              <Button size="sm" variant="outline" className={quietButtonClass} onClick={onLocateSource}>
                 Locate source…
               </Button>
             )}
           </>
         )}
         <DropdownActionButton
+          appearance="quiet"
           label="Show in Finder"
           items={[
             hasManagedInstall(entry)
@@ -570,16 +635,30 @@ export function Inspector({
         details={
           <div className="flex flex-col gap-5">
             {notices}
-            {onFamilyRating && onFamilyComment ? (
-              <FamilyDetailsEditor
-                familyKey={group.key}
-                detail={familyDetail}
-                onRating={onFamilyRating}
-                onComment={onFamilyComment}
+            {specimen && onSpecimenChange ? (
+              <DetailSpecimen
+                entry={entry}
+                text={specimen.text || SAMPLE}
+                onOpenTester={onPaneChange ? () => onPaneChange('tester') : undefined}
               />
             ) : null}
-            {files}
-            {meta}
+            <div className="grid items-start gap-8 md:grid-cols-[minmax(0,1fr)_240px]">
+              {files}
+              <section>
+                <h3 className="mb-3 text-[13px] font-medium text-[var(--row-ink)]">Information</h3>
+                {meta}
+                {onFamilyRating && onFamilyComment ? (
+                  <div className="mt-5">
+                    <FamilyDetailsEditor
+                      familyKey={group.key}
+                      detail={familyDetail}
+                      onRating={onFamilyRating}
+                      onComment={onFamilyComment}
+                    />
+                  </div>
+                ) : null}
+              </section>
+            </div>
             {versions}
           </div>
         }
@@ -619,26 +698,29 @@ export function InspectorTabList({
     <div
       role="tablist"
       aria-label="Inspector sections"
-      className="flex w-fit items-center gap-0.5 rounded-md border bg-background p-0.5"
+      className="flex w-fit items-center rounded-[8px] bg-[var(--segment-track)] p-[2px]"
     >
       {tabs.map((id) => {
         const active = value === id
         const label = INSPECTOR_PANE_TABS.find((item) => item.id === id)?.label ?? id
         return (
-          <Button
+          <button
             key={id}
             ref={(node) => {
               refs.current[id] = node
             }}
             type="button"
-            size="sm"
             role="tab"
             id={`${tablistId}-${id}`}
             aria-selected={active}
             aria-controls={`${tablistId}-panel`}
             tabIndex={active ? 0 : -1}
-            variant="ghost"
-            className={cn('h-7 px-2.5', active && 'bg-muted')}
+            className={cn(
+              'h-7 rounded-[6px] px-2.5 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--background)]',
+              active
+                ? 'bg-[var(--segment-pill)] font-medium text-[var(--segment-ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+                : 'text-[var(--segment-muted)]',
+            )}
             onClick={() => onChange(id)}
             onKeyDown={(event) => {
               if (event.key === 'ArrowRight') move(event, 1)
@@ -646,7 +728,7 @@ export function InspectorTabList({
             }}
           >
             {label}
-          </Button>
+          </button>
         )
       })}
     </div>
@@ -692,8 +774,8 @@ function InspectorLayout({
   const glyphsTab = pane === 'glyphs'
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="shrink-0 space-y-3 border-b px-5 pt-3 pb-3">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--background)]">
+      <div className="flex shrink-0 items-start justify-between gap-4 px-5 pt-3 pb-4">
         {header}
         {actions}
       </div>
@@ -705,9 +787,11 @@ function InspectorLayout({
       >
         {glyphsTab ? (
           <div className="flex h-full min-h-0 flex-col">{panel}</div>
+        ) : pane === 'tester' ? (
+          <div className="flex h-full min-h-0 flex-col px-5 pb-5">{panel}</div>
         ) : (
           <ScrollArea className="overlay-scroll-on-scroll h-full" overlay>
-            <div className="p-5">{panel}</div>
+            <div className="px-5 pb-5">{panel}</div>
           </ScrollArea>
         )}
       </div>
@@ -743,18 +827,24 @@ function SystemInspectorBody({
     failed: previewFailed,
     retry: retryPreview,
   } = usePreviewFontStatus(previewFamily, face?.weight ?? 400, Boolean(face?.italic))
+  const deactivated = systemGroup.faces.length > 0 && systemGroup.faces.every((item) => item.deactivated)
   const header = (
-    <div>
-      <h2 className="text-base font-semibold tracking-tight">{systemGroup.familyName}</h2>
-      <p className="mt-1 text-sm text-muted-foreground">
+    <div className="min-w-0" data-detail-header="">
+      <h2 className="truncate text-2xl font-semibold tracking-tight text-[var(--row-ink)]">{systemGroup.familyName}</h2>
+      <p className="mt-1 text-[13px] text-[var(--row-meta)]">
         {systemGroup.instanceCount} {systemGroup.instanceCount === 1 ? 'instance' : 'instances'}
         {` · ${systemGroup.isVariable ? 'Variable' : 'Static'}`}
         {systemGroup.protected ? ' · system font' : ''}
       </p>
+      <div className="mt-1 flex items-center gap-1.5 text-[13px] text-[var(--row-ink)]">
+        <RowStatusDot state={deactivated ? 'deactivated' : 'installed'} />
+        <span>{deactivated ? 'Deactivated' : 'Installed'}</span>
+        {face?.format ? <span className="text-[var(--row-meta)]">{face.format.toUpperCase()}</span> : null}
+      </div>
     </div>
   )
   const preview = (
-    <div className="font-preview relative min-h-[16rem] rounded-lg border bg-muted/40 p-6 text-5xl leading-tight">
+    <div className="font-preview relative min-h-[16rem] text-5xl leading-tight text-[var(--row-ink)]">
       {!previewFamily || (!previewReady && !previewFailed) ? (
         <div className="flex min-h-[13rem] items-center justify-center" role="status" aria-label="Loading preview">
           <Loader2 className="size-6 animate-spin text-muted-foreground/70 motion-reduce:animate-none" />
@@ -771,20 +861,26 @@ function SystemInspectorBody({
   const secondary = (
     <>
       <div>
-        <h3 className="mb-2 text-sm font-medium">Instances</h3>
-        <InstanceList rows={instances} className="border-t-0 px-0 py-0" />
+        <div className="mb-1 flex items-baseline justify-between gap-3">
+          <h3 className="text-[13px] font-medium text-[var(--row-ink)]">Instances</h3>
+          <span className="text-[12px] text-[var(--row-meta)]">
+            {instances.length} {instances.length === 1 ? 'style' : 'styles'}
+          </span>
+        </div>
+        <InstanceList rows={instances} />
       </div>
-      <p className="break-all text-xs text-muted-foreground">{face?.path}</p>
+      <p className="break-all text-[12px] text-[var(--row-meta)]">{face?.path}</p>
     </>
   )
   const actions = (
-    <div className="flex flex-wrap gap-2">
-      <Button variant="outline" size="sm" onClick={onRevealSystem}>
+    <div className="flex max-w-[36rem] flex-wrap justify-end gap-1.5">
+      <Button variant="outline" size="sm" className={quietButtonClass} onClick={onRevealSystem}>
         <FolderOpen /> Show in Finder
       </Button>
       <Button
         variant="outline"
         size="sm"
+        className={quietButtonClass}
         disabled={!systemGroup.writable || busy}
         onClick={onDeactivateSystem}
       >
@@ -793,6 +889,7 @@ function SystemInspectorBody({
       <Button
         variant="destructive"
         size="sm"
+        className={dangerButtonClass}
         disabled={!systemGroup.writable || busy}
         onClick={onUninstallSystem}
       >
@@ -811,10 +908,20 @@ function SystemInspectorBody({
       details={
         <div className="flex flex-col gap-5">
           {!systemGroup.writable && (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-[13px] text-[var(--row-meta)]">
               Protected fonts stay on the Mac. Cuttler can only remove fonts you installed.
             </p>
           )}
+          {face ? (
+            <DetailSpecimen
+              family={previewFamily}
+              weight={face.weight ?? 400}
+              italic={Boolean(face.italic)}
+              caption={`${face.styleName || 'Regular'} · ${face.format || 'font'} · system`.toUpperCase()}
+              text={SAMPLE}
+              onOpenTester={onPaneChange ? () => onPaneChange('tester') : undefined}
+            />
+          ) : null}
           {secondary}
         </div>
       }
@@ -826,40 +933,114 @@ function SystemInspectorBody({
 function SourceStateCopy({ entry }: { entry: CatalogEntry }) {
   if (entry.previewOnly) {
     return (
-      <div className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+      <p className="text-[13px] text-[var(--row-meta)]">
         Web font · Preview only. It can be compared here, but it cannot be installed on this Mac.
-      </div>
+      </p>
     )
   }
   if (entry.updateHold === 'restore') {
     return (
-      <div className="rounded-md border bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+      <p className="text-[13px] text-[var(--detail-warn)]">
         Updates paused after restore. The source can still show as an available update.
-      </div>
+      </p>
     )
   }
   if (entry.updateHold === 'relink-review' || entry.status === 'outdated') {
     return (
-      <div className="rounded-md border bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+      <p className="text-[13px] text-[var(--detail-warn)]">
         A different source revision is available. Install update when you have reviewed it.
-      </div>
+      </p>
     )
   }
   if (entry.sourceAvailability === 'offline') {
     return (
-      <div className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+      <p className="text-[13px] text-[var(--row-meta)]">
         The source drive is offline. Cuttler will not treat this as a deleted file.
-      </div>
+      </p>
     )
   }
   if (entry.sourceAvailability === 'unreadable') {
     return (
-      <div className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+      <p className="text-[13px] text-[var(--detail-danger)]">
         The source is unreadable. Check permissions, then refresh or locate it again.
-      </div>
+      </p>
     )
   }
+  if (entry.sourceAvailability === 'missing' || entry.status === 'source-missing') {
+    return <p className="text-[13px] text-[var(--detail-danger)]">Source missing.</p>
+  }
   return null
+}
+
+function DetailSpecimen({
+  entry,
+  family,
+  weight = 400,
+  italic = false,
+  caption,
+  text,
+  onOpenTester,
+}: {
+  entry?: CatalogEntry
+  family?: string
+  weight?: number
+  italic?: boolean
+  caption?: string
+  text: string
+  onOpenTester?: () => void
+}) {
+  const resolvedFamily =
+    family ??
+    (entry ? catalogFontFamily(entry.id, hasManagedInstall(entry) ? 'installed' : 'source') : '')
+  const styleName = entry?.faces[0]?.styleName || 'Regular'
+  const which = entry?.previewOnly ? 'Preview' : entry && hasManagedInstall(entry) ? 'Installed' : 'Source'
+  const line =
+    caption ??
+    (entry ? `${styleName} · ${entry.format} · ${which}`.toUpperCase() : '')
+  const { ready, failed, retry } = usePreviewFontStatus(
+    resolvedFamily,
+    entry?.faces[0]?.weight ?? weight,
+    entry ? Boolean(entry.faces[0]?.italic) : italic,
+    Boolean(resolvedFamily),
+  )
+  return (
+    <div data-detail-specimen="" className="-mx-5 border-y border-[var(--row-hairline)] px-5 py-4">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <p className="text-[11px] font-medium tracking-[0.04em] text-[var(--row-meta)] uppercase">{line}</p>
+        {onOpenTester ? (
+          <button
+            type="button"
+            data-open-tester=""
+            className="inline-flex items-center gap-1.5 text-[13px] text-[var(--row-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--background)]"
+            onClick={onOpenTester}
+          >
+            Open in Tester
+            {SPECIMEN_SHORTCUT_KEY ? (
+              <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded-[4px] bg-[var(--detail-control)] px-1 text-[10px] font-medium text-[var(--detail-control-ink)]">
+                {SPECIMEN_SHORTCUT_KEY.toUpperCase()}
+              </kbd>
+            ) : null}
+          </button>
+        ) : null}
+      </div>
+      <div className="relative min-h-12">
+        {failed ? (
+          <PreviewLoadError onRetry={retry} />
+        ) : !ready ? (
+          <div className="flex min-h-12 items-center" role="status" aria-label="Loading preview">
+            <Loader2 className="size-5 animate-spin text-[var(--row-meta)] motion-reduce:animate-none" />
+          </div>
+        ) : (
+          <div
+            className="truncate text-[40px] leading-tight text-[var(--row-ink)]"
+            style={{ fontFamily: `"${resolvedFamily}"` }}
+          >
+            {text.split('\n')[0]}
+          </div>
+        )}
+      </div>
+    </div>
+  )
 }
 
 function VersionsSection({
@@ -896,7 +1077,7 @@ function VersionsSection({
 
   return (
     <div className="space-y-2">
-      <h3 className="text-sm font-medium">Versions</h3>
+      <h3 className="text-[13px] font-medium text-[var(--row-ink)]">Versions</h3>
       <ul className="space-y-1 text-xs">
         {revisions.map((revision) => (
           <li key={revision.fingerprint} className="flex items-center justify-between gap-2">
@@ -907,12 +1088,12 @@ function VersionsSection({
             </span>
             <span className="flex gap-1">
               {!revision.current && onRestore && (
-                <Button size="sm" variant="outline" onClick={() => onRestore(revision.fingerprint)}>
+                <Button size="sm" variant="outline" className={quietButtonClass} onClick={() => onRestore(revision.fingerprint)}>
                   Restore
                 </Button>
               )}
               {onPin && (
-                <Button size="sm" variant="ghost" onClick={() => onPin(revision.fingerprint)}>
+                <Button size="sm" variant="ghost" className={quietButtonClass} onClick={() => onPin(revision.fingerprint)}>
                   Pin
                 </Button>
               )}
@@ -921,7 +1102,7 @@ function VersionsSection({
         ))}
       </ul>
       {entry.updateHold === 'restore' && onResumeUpdates && (
-        <Button size="sm" variant="outline" onClick={onResumeUpdates}>
+        <Button size="sm" variant="outline" className={quietButtonClass} onClick={onResumeUpdates}>
           Resume updates
         </Button>
       )}
