@@ -145,15 +145,15 @@ test('drag, keyboard, and double-click resize the sidebar and persist it', async
   host.remove()
 })
 
-test('filter rows truncate labels and keep count badges from shrinking', async () => {
+test('filter rows truncate labels and show the count only on the active row', async () => {
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
   await act(async () => {
     root.render(
       React.createElement(LibraryFilterGroups, {
-        libraryFilters: [],
-        libraryFilterCounts: { installed: 12, deactivated: 3, uninstalled: 4 },
+        libraryFilters: ['installed'],
+        libraryFilterCounts: { installed: 12, deactivated: 3, uninstalled: 0 },
         onLibraryFiltersChange: () => {},
         filterGroupsOpen: { Status: true },
         onFilterGroupsOpenChange: () => {},
@@ -167,17 +167,23 @@ test('filter rows truncate labels and keep count badges from shrinking', async (
   assert.match(installed.className, /max-w-full/)
   assert.match(installed.className, /text-left/)
   const label = installed.querySelector('span')
-  const badge = installed.querySelector('span.ml-auto, span[class*="shrink-0"]')
   assert.ok(label)
   assert.match(label.className, /min-w-0/)
   assert.match(label.className, /truncate/)
   assert.match(label.className, /flex-1/)
   assert.match(label.className, /text-left/)
   const count = [...installed.querySelectorAll('span')].find((node) => node.textContent?.trim() === '12')
-  assert.ok(count, 'expected the installed count badge')
+  assert.ok(count, 'expected the active filter count')
   assert.match(count.className, /shrink-0/)
   assert.match(count.className, /ml-auto/)
-  assert.equal(badge?.textContent?.trim(), '12')
+  assert.match(count.className, /tabular-nums/)
+  const deactivated = document.querySelector('button[aria-label="Filter deactivated"]')
+  assert.ok(deactivated instanceof view.HTMLElement)
+  assert.equal(
+    [...deactivated.querySelectorAll('span')].some((node) => node.textContent?.trim() === '3'),
+    false,
+  )
+  assert.equal(document.querySelector('button[aria-label="Filter not installed"]'), null)
 
   await act(async () => {
     root.unmount()

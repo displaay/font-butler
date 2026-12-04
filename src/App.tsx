@@ -90,7 +90,6 @@ import {
 } from '@/lib/api'
 import {
   mergeUnreadFlags,
-  unreadActivityCount,
   unreadOperationIdsToMark,
 } from '@/lib/activityInbox'
 import { appUpdateInstallFromMain } from '@/lib/app-update'
@@ -1331,8 +1330,6 @@ function AppShell() {
     systemFaces,
     operations.length,
   ])
-  const activityUnread = useMemo(() => unreadActivityCount(operations), [operations])
-
   const visibleGroups = useMemo(
     () =>
       tab === 'system' || tab === 'activity' ? [] : tab === 'updates' ? updateGroups : libraryGroups,
@@ -2815,7 +2812,14 @@ function AppShell() {
           duplicatesCount={duplicates.length}
           onOpenDuplicates={() => setDuplicatesOpen(true)}
           counts={tabCounts}
-          activityUnread={activityUnread}
+          activityOperations={operations}
+          activityEntries={entries}
+          onOpenActivity={() => setTab('activity')}
+          onUndoActivity={(id) =>
+            void run(() => api.undo(id), { pending: 'Undoing…', done: 'Undid the last change' })
+          }
+          onMarkActivityRead={() => void markAllActivityRead()}
+          onClearActivity={() => void clearAllActivity()}
           hasAppUpdate={Boolean(appUpdate?.updateAvailable)}
           hasFontUpdates={allUpdates.length > 0}
           searching={searching}
@@ -2959,7 +2963,13 @@ function AppShell() {
               </div>
             )}
             <ScrollArea className="min-h-0 flex-1" viewportRef={libraryViewportRef}>
-              <div className={cn('flex min-h-full flex-col p-3', showBatchBar && 'pb-24')}>
+              <div
+                className={cn(
+                  'flex min-h-full flex-col',
+                  tab !== 'activity' && 'p-3',
+                  showBatchBar && tab !== 'activity' && 'pb-24',
+                )}
+              >
                 {!loading && tab === 'updates' && retailUpdateCount(retail) > 0 && retail ? (
                   <div className="pt-3">
                     <RetailUpdateCard

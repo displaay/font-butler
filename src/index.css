@@ -50,8 +50,28 @@
   --border: #e5e5e5;
   --input: #e5e5e5;
   --ring: #a1a1aa;
-  --sidebar: #f7f7f8;
-  --sidebar-foreground: #171717;
+  --sidebar: #fcfcfc;
+  --sidebar-foreground: #18181b;
+  --sidebar-divider: #f2f2f4;
+  --sidebar-control: #f4f4f5;
+  --sidebar-active: #f1f1f3;
+  --sidebar-ink: #18181b;
+  /* #71717A is 4.49:1 on #FCFCFC and 4.19:1 on the #F4F4F5 hover fill. */
+  --sidebar-muted: #6b6b73;
+  /* #A1A1AA is 2.23:1 on the #F1F1F3 active pill. */
+  --sidebar-count: #696972;
+  --sidebar-hover: #f4f4f5;
+  --sidebar-search-fill: #ffffff;
+  --sidebar-search-border: #e4e4e7;
+  --sidebar-search-inset: rgba(0, 0, 0, 0.04);
+  /* #A1A1AA is 2.51:1 on white: placeholder needs 4.54:1, icon and focus border need 3.00:1. */
+  --sidebar-search-placeholder: #72727b;
+  --sidebar-search-icon: #92929b;
+  --sidebar-search-focus-border: #92929b;
+  /* #F4F4F5 is 1.07:1 on #FCFCFC. */
+  --sidebar-search-focus-ring: #909090;
+  /* #22C55E is 1.79:1 on #FCFCFC. Light mode uses the installed-green dot. */
+  --activity-unread: #15803d;
   --tile: #f6f6f7;
   --tile-hover: #efeff1;
   --tile-selected: #ededf0;
@@ -106,8 +126,23 @@
   --border: #27272a;
   --input: #27272a;
   --ring: #52525b;
-  --sidebar: #111113;
+  --sidebar: #161618;
   --sidebar-foreground: #fafafa;
+  --sidebar-divider: #2a2a2e;
+  --sidebar-control: #27272a;
+  --sidebar-active: #2c2c30;
+  --sidebar-ink: #fafafa;
+  --sidebar-muted: #a1a1aa;
+  --sidebar-count: #a1a1aa;
+  --sidebar-hover: #27272a;
+  --sidebar-search-fill: #1c1c1e;
+  --sidebar-search-border: #323234;
+  --sidebar-search-inset: rgba(0, 0, 0, 0.45);
+  --sidebar-search-placeholder: #a1a1aa;
+  --sidebar-search-icon: #a1a1aa;
+  --sidebar-search-focus-border: #a1a1aa;
+  --sidebar-search-focus-ring: #6d6d6d;
+  --activity-unread: #22c55e;
   --tile: #1c1c1e;
   --tile-hover: #2c2c2e;
   --tile-selected: #323236;
@@ -267,6 +302,47 @@ body {
 
 .library-band[data-row-hot='true'] > .library-row-divider,
 .library-band[data-row-hot='true'] + .library-band > .library-row-divider {
+  opacity: 0;
+}
+
+/* The 3px ring sits outside the 8px radius, so its outer radius is 11. */
+.sidebar-search {
+  display: flex;
+  min-height: 30px;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 8px;
+  background: var(--sidebar-search-fill);
+  padding-inline: 0.625rem;
+  box-shadow:
+    inset 0 0 0 1px var(--sidebar-search-border),
+    inset 0 1px 2px var(--sidebar-search-inset);
+}
+
+.sidebar-search:focus-within {
+  box-shadow:
+    inset 0 0 0 1px var(--sidebar-search-focus-border),
+    inset 0 1px 2px var(--sidebar-search-inset),
+    0 0 0 3px var(--sidebar-search-focus-ring);
+}
+
+.activity-row-divider {
+  height: 1px;
+  background: var(--row-hairline);
+}
+
+.activity-band:hover > .activity-row,
+.activity-band:focus-within > .activity-row,
+.activity-band[data-open='true'] > .activity-row {
+  background: var(--row-hover);
+}
+
+.activity-band:hover > .activity-row-divider,
+.activity-band:hover + .activity-band > .activity-row-divider,
+.activity-band:focus-within > .activity-row-divider,
+.activity-band:focus-within + .activity-band > .activity-row-divider,
+.activity-band[data-open='true'] > .activity-row-divider,
+.activity-band[data-open='true'] + .activity-band > .activity-row-divider {
   opacity: 0;
 }
 

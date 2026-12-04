@@ -14,8 +14,8 @@ export function formatBytes(size: number): string {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`
 }
 
-export function formatRelativeTime(ms: number): string {
-  const delta = Date.now() - ms
+export function formatRelativeTime(ms: number, now = Date.now()): string {
+  const delta = now - ms
   const minutes = Math.round(delta / 60000)
   if (minutes < 1) return 'just now'
   if (minutes < 60) return `${minutes}m ago`

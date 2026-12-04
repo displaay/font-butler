@@ -66,3 +66,81 @@ test('row status dots, paths, and inactive sort labels clear their contrast floo
   assert.equal(light.installed, '#15803d')
   assert.equal(dark.installed, '#22c55e')
 })
+
+test('sidebar text, counts, and the unread dot clear their contrast floors', () => {
+  const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8')
+  const light = {
+    sidebar: token(css, 'light', '--sidebar'),
+    active: token(css, 'light', '--sidebar-active'),
+    hover: token(css, 'light', '--sidebar-hover'),
+    muted: token(css, 'light', '--sidebar-muted'),
+    count: token(css, 'light', '--sidebar-count'),
+    ink: token(css, 'light', '--sidebar-ink'),
+    unread: token(css, 'light', '--activity-unread'),
+  }
+  const dark = {
+    sidebar: token(css, 'dark', '--sidebar'),
+    active: token(css, 'dark', '--sidebar-active'),
+    muted: token(css, 'dark', '--sidebar-muted'),
+    count: token(css, 'dark', '--sidebar-count'),
+    unread: token(css, 'dark', '--activity-unread'),
+  }
+  for (const fill of [light.sidebar, light.hover]) {
+    assert.ok(contrast(light.muted, fill) >= 4.5, `muted ${light.muted} on ${fill} = ${contrast(light.muted, fill)}`)
+  }
+  assert.ok(contrast(light.count, light.active) >= 4.5)
+  assert.ok(contrast(light.ink, light.active) >= 4.5)
+  assert.ok(contrast(light.unread, light.sidebar) >= 3, `unread ${light.unread} on ${light.sidebar}`)
+  assert.ok(contrast(dark.muted, dark.sidebar) >= 4.5)
+  assert.ok(contrast(dark.count, dark.active) >= 4.5)
+  assert.ok(contrast(dark.unread, dark.sidebar) >= 3)
+  assert.equal(light.sidebar, '#fcfcfc')
+  assert.equal(light.unread, '#15803d')
+  assert.equal(dark.unread, '#22c55e')
+})
+
+test('sidebar search reads as an input and its focus chrome clears 3:1', () => {
+  const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8')
+  const light = {
+    fill: token(css, 'light', '--sidebar-search-fill'),
+    border: token(css, 'light', '--sidebar-search-border'),
+    placeholder: token(css, 'light', '--sidebar-search-placeholder'),
+    icon: token(css, 'light', '--sidebar-search-icon'),
+    focusBorder: token(css, 'light', '--sidebar-search-focus-border'),
+    focusRing: token(css, 'light', '--sidebar-search-focus-ring'),
+    sidebar: token(css, 'light', '--sidebar'),
+  }
+  const dark = {
+    fill: token(css, 'dark', '--sidebar-search-fill'),
+    placeholder: token(css, 'dark', '--sidebar-search-placeholder'),
+    icon: token(css, 'dark', '--sidebar-search-icon'),
+    focusBorder: token(css, 'dark', '--sidebar-search-focus-border'),
+    focusRing: token(css, 'dark', '--sidebar-search-focus-ring'),
+    sidebar: token(css, 'dark', '--sidebar'),
+  }
+  assert.equal(light.fill, '#ffffff')
+  assert.equal(light.border, '#e4e4e7')
+  assert.equal(light.placeholder, '#72727b')
+  assert.equal(light.icon, '#92929b')
+  assert.equal(light.focusBorder, '#92929b')
+  assert.equal(light.focusRing, '#909090')
+  assert.ok(contrast(light.placeholder, light.fill) >= 4.5)
+  assert.ok(contrast(light.icon, light.fill) >= 3)
+  assert.ok(contrast(light.focusBorder, light.fill) >= 3)
+  assert.ok(contrast(light.focusRing, light.sidebar) >= 3)
+  assert.equal(dark.placeholder, '#a1a1aa')
+  assert.equal(dark.icon, '#a1a1aa')
+  assert.equal(dark.focusBorder, '#a1a1aa')
+  assert.ok(contrast(dark.placeholder, dark.fill) >= 4.5)
+  assert.ok(contrast(dark.icon, dark.fill) >= 3)
+  assert.ok(contrast(dark.focusBorder, dark.fill) >= 3)
+  assert.ok(contrast(dark.focusRing, dark.sidebar) >= 3)
+  const resting = css.match(/\.sidebar-search \{[^}]+\}/)?.[0] ?? ''
+  const focus = css.match(/\.sidebar-search:focus-within \{[^}]+\}/)?.[0] ?? ''
+  assert.match(resting, /min-height:\s*30px/)
+  assert.match(resting, /border-radius:\s*8px/)
+  assert.match(resting, /inset 0 0 0 1px var\(--sidebar-search-border\)/)
+  assert.match(resting, /inset 0 1px 2px var\(--sidebar-search-inset\)/)
+  assert.match(focus, /inset 0 0 0 1px var\(--sidebar-search-focus-border\)/)
+  assert.match(focus, /0 0 0 3px var\(--sidebar-search-focus-ring\)/)
+})

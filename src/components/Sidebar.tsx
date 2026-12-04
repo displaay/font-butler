@@ -18,7 +18,6 @@ import {
   FolderOpen,
   Laptop,
   Link2,
-  List,
   Filter,
   Heart,
   Import,
@@ -35,8 +34,10 @@ import {
   Unlink,
   X,
 } from 'lucide-react'
+import { ActivityBell } from '@/components/ActivityBell'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   ContextMenu,
@@ -47,13 +48,13 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
 import {
-  activityCountVisible,
   readShowTotals,
   setShowTotal,
   watchShowTotalId,
   writeShowTotals,
 } from '@/lib/showTotals'
-import type { LibraryFilter, ProjectSet, SavedLibraryFilter, WatchFolder } from '@/lib/types'
+import { libraryFilterRowVisible } from '@/lib/libraryFilterRows'
+import type { CatalogEntry, LibraryFilter, Operation, ProjectSet, SavedLibraryFilter, WatchFolder } from '@/lib/types'
 import { folderAvailabilityLabel } from '@/lib/folders'
 import {
   canDropOnProject,
@@ -153,10 +154,9 @@ const LIBRARY_FILTER_GROUPS: {
   },
 ]
 
-const TABS: { id: Tab; label: string; icon: typeof Type }[] = [
+const TABS: { id: Exclude<Tab, 'activity'>; label: string; icon: typeof Type }[] = [
   { id: 'library', label: 'Fonts', icon: Type },
   { id: 'system', label: 'On this Mac', icon: Laptop },
-  { id: 'activity', label: 'Activity', icon: List },
   { id: 'updates', label: 'Updates', icon: RefreshCw },
 ]
 
@@ -179,8 +179,10 @@ function foundryFilterRows(
 
 function navButtonClass(active: boolean, extra?: string) {
   return cn(
-    'h-8 min-w-0 max-w-full justify-start text-left font-normal text-muted-foreground hover:bg-black/[0.05] dark:hover:bg-white/[0.08] [&_svg]:shrink-0',
-    active && 'bg-black/[0.05] font-medium text-foreground dark:bg-white/[0.08]',
+    'h-8 min-w-0 max-w-full justify-start text-left font-normal text-[var(--sidebar-muted)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--sidebar-muted)] [&_svg]:shrink-0',
+    'focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--sidebar)]',
+    active &&
+      'bg-[var(--sidebar-active)] font-medium text-[var(--sidebar-ink)] hover:bg-[var(--sidebar-active)] hover:text-[var(--sidebar-ink)]',
     extra,
   )
 }
@@ -229,7 +231,7 @@ export function LibraryFiltersPanel({
   }
 
   return (
-    <div className="flex w-full min-w-0 flex-col gap-0.5 md:mt-2 md:border-t md:pt-2">
+    <div className="flex w-full min-w-0 flex-col gap-0.5 md:mt-2 md:border-t md:border-[var(--sidebar-divider)] md:pt-2">
       <div className="group/library-filters flex w-full min-h-6 items-center gap-0.5 px-1 pt-1">
         <button
           type="button"
@@ -262,7 +264,7 @@ export function LibraryFiltersPanel({
               if (showClear) onLibraryFiltersChange([])
             }}
           >
-            <X className="size-3 opacity-70" />
+            <X className="size-3" />
             <span className="text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
               Clear
             </span>
@@ -285,7 +287,7 @@ export function LibraryFiltersPanel({
                 event.currentTarget.blur()
               }}
             >
-              <Heart className="size-3 opacity-70" />
+              <Heart className="size-3" />
               <span className="text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
                 Save
               </span>
@@ -311,7 +313,7 @@ export function LibraryFiltersPanel({
             className={navButtonClass(false, 'w-full')}
             onClick={() => setEditFiltersOpen(true)}
           >
-            <SlidersHorizontal className="size-3.5 opacity-70" />
+            <SlidersHorizontal className="size-3.5" />
             <span className="min-w-0 truncate">Edit filters</span>
           </Button>
           <EditFiltersDialog
@@ -424,6 +426,14 @@ export function LibraryFilterGroups({
                 icon: Building2,
               }))
         const hint = dropHint?.id === pref.id ? dropHint.placement : null
+        const visibleRows = rows.filter((filter) =>
+          libraryFilterRowVisible(
+            libraryFilterCounts[filter.id] ?? 0,
+            libraryFilters.includes(filter.id),
+          ),
+        )
+        const showFoundryEmpty = pref.id === 'foundry' && rows.length === 0
+        if (visibleRows.length === 0 && !showFoundryEmpty) return null
         return (
           <div
             key={pref.id}
@@ -530,12 +540,13 @@ export function LibraryFilterGroups({
                 )}
               </button>
             </div>
-            {groupOpen && pref.id === 'foundry' && rows.length === 0 ? (
+            {groupOpen && showFoundryEmpty ? (
               <p className="px-2.5 py-1 text-xs text-muted-foreground">No foundry in the name tables</p>
             ) : null}
             {groupOpen
-              ? rows.map((filter) => {
+              ? visibleRows.map((filter) => {
                   const active = libraryFilters.includes(filter.id)
+                  const count = libraryFilterCounts[filter.id] ?? 0
                   const Icon = filter.icon
                   return (
                     <Button
@@ -548,9 +559,13 @@ export function LibraryFilterGroups({
                       className={navButtonClass(active, 'w-full')}
                       onClick={() => toggleFilter(filter.id)}
                     >
-                      <Icon className="size-3.5 opacity-70" />
+                      <Icon className="size-3.5" />
                       <span className="min-w-0 flex-1 truncate text-left">{filter.label}</span>
-                      <Badge className="ml-auto shrink-0">{libraryFilterCounts[filter.id] ?? 0}</Badge>
+                      {active ? (
+                        <span className="ml-auto shrink-0 text-[11px] text-[var(--sidebar-count)] tabular-nums">
+                          {count}
+                        </span>
+                      ) : null}
                     </Button>
                   )
                 })
@@ -636,7 +651,7 @@ export function SidebarItem({
       >
         <Icon
           className={cn(
-            'size-3.5 opacity-70 transition-opacity',
+            'size-3.5 transition-opacity',
             onToggleExpand && 'group-hover:opacity-0',
           )}
         />
@@ -771,7 +786,12 @@ export function Sidebar({
   duplicatesCount,
   onOpenDuplicates,
   counts,
-  activityUnread = 0,
+  activityOperations = [],
+  activityEntries = [],
+  onOpenActivity,
+  onUndoActivity,
+  onMarkActivityRead,
+  onClearActivity,
   hasAppUpdate = false,
   hasFontUpdates = false,
   searching = false,
@@ -838,7 +858,12 @@ export function Sidebar({
   duplicatesCount?: number
   onOpenDuplicates?: () => void
   counts: { library: number; system: number; updates: number; activity?: number }
-  activityUnread?: number
+  activityOperations?: Operation[]
+  activityEntries?: CatalogEntry[]
+  onOpenActivity?: () => void
+  onUndoActivity?: (id: string) => void
+  onMarkActivityRead?: () => void
+  onClearActivity?: () => void
   hasAppUpdate?: boolean
   hasFontUpdates?: boolean
   searching?: boolean
@@ -1030,14 +1055,26 @@ export function Sidebar({
 
   return (
     <aside
-      className="sidebar-column relative flex h-auto w-full min-w-0 shrink-0 flex-col overflow-visible border-b bg-sidebar text-sidebar-foreground md:h-full md:max-h-full md:border-r md:border-b-0"
+      className="sidebar-column relative flex h-auto w-full min-w-0 shrink-0 flex-col overflow-visible border-b border-[var(--sidebar-divider)] bg-sidebar text-sidebar-foreground md:h-full md:max-h-full md:border-r md:border-b-0"
       style={{ '--sidebar-width': `${sidebarResize.width}px` } as CSSProperties}
     >
       <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-x-hidden">
-      {insetTrafficLights ? (
-        <div className="app-region-drag hidden h-10 shrink-0 md:block" aria-hidden />
-      ) : null}
-      <div className="flex flex-col gap-3 px-3 pt-3 pb-2">
+      <div
+        className={cn(
+          'flex h-10 shrink-0 items-center justify-end px-3',
+          insetTrafficLights && 'app-region-drag',
+        )}
+      >
+        <ActivityBell
+          operations={activityOperations}
+          entries={activityEntries}
+          onUndo={onUndoActivity}
+          onMarkAllRead={onMarkActivityRead}
+          onClearAll={onClearActivity}
+          onViewAll={onOpenActivity}
+        />
+      </div>
+      <div className="flex flex-col gap-3 px-3 pt-1 pb-2">
         <LibrarySearch
           text={query}
           tokens={searchTokens ?? []}
@@ -1155,17 +1192,9 @@ export function Sidebar({
               count={
                 item.id === 'system'
                   ? counts.system
-                  : item.id === 'activity'
-                    ? counts.activity ?? 0
-                    : item.id === 'updates'
-                      ? counts.updates + (searching ? 0 : retailPending)
-                      : counts.updates
+                  : counts.updates + (searching ? 0 : retailPending)
               }
-              showTotal={
-                item.id === 'activity'
-                  ? activityCountVisible(Boolean(showTotals.activity), searching)
-                  : item.id === 'updates' || searching || Boolean(showTotals[item.id])
-              }
+              showTotal={item.id === 'updates' || searching || Boolean(showTotals[item.id])}
               lockTotal={item.id === 'updates'}
               onShowTotalChange={(value) => changeShowTotal(item.id, value)}
               onClick={() => onTabChange(item.id)}
@@ -1180,17 +1209,15 @@ export function Sidebar({
                   : undefined
               }
               title={
-                item.id === 'activity' && activityUnread > 0
-                  ? `${activityUnread} unread`
-                  : item.id === 'updates' && retailPending > 0
-                    ? `${retailPending} retail ${retailPending === 1 ? 'font has' : 'fonts have'} a newer version`
-                    : undefined
+                item.id === 'updates' && retailPending > 0
+                  ? `${retailPending} retail ${retailPending === 1 ? 'font has' : 'fonts have'} a newer version`
+                  : undefined
               }
             />
           )
         })}
         {(onCreateProject || (projects && projects.length > 0)) && (
-          <div className="flex w-full min-w-0 flex-col gap-0.5 md:mt-2 md:border-t md:pt-2">
+          <div className="flex w-full min-w-0 flex-col gap-0.5 md:mt-2 md:border-t md:border-[var(--sidebar-divider)] md:pt-2">
             <div className="group/projects flex w-full items-center gap-0.5 px-1 pt-1">
               <button
                 type="button"
@@ -1323,9 +1350,9 @@ export function Sidebar({
               const rowBody = (
                 <>
                   {smart ? (
-                    <Filter className="size-3.5 opacity-70" />
+                    <Filter className="size-3.5" />
                   ) : (
-                    <Folder className="size-3.5 opacity-70" />
+                    <Folder className="size-3.5" />
                   )}
                   {nameField}
                   <Badge className="ml-auto shrink-0">{memberCount}</Badge>
@@ -1448,7 +1475,7 @@ export function Sidebar({
           </div>
         )}
         {showSavedFilters && (
-          <div className="flex w-full min-w-0 flex-col gap-0.5 md:mt-2 md:border-t md:pt-2">
+          <div className="flex w-full min-w-0 flex-col gap-0.5 md:mt-2 md:border-t md:border-[var(--sidebar-divider)] md:pt-2">
             <div className="group/filters flex w-full items-center gap-0.5 px-1 pt-1">
               <button
                 type="button"
@@ -1510,7 +1537,7 @@ export function Sidebar({
                   )
                   const rowBody = (
                     <>
-                      <Filter className="size-3.5 opacity-70" />
+                      <Filter className="size-3.5" />
                       {nameField}
                     </>
                   )
@@ -1572,7 +1599,7 @@ export function Sidebar({
           </div>
         )}
         {tab === 'library' && (duplicatesCount ?? 0) > 0 && onOpenDuplicates ? (
-          <div className="flex w-full min-w-0 flex-col gap-0.5 md:mt-2 md:border-t md:pt-2">
+          <div className="flex w-full min-w-0 flex-col gap-0.5 md:mt-2 md:border-t md:border-[var(--sidebar-divider)] md:pt-2">
             <Button
               type="button"
               size="default"
@@ -1580,7 +1607,7 @@ export function Sidebar({
               className={navButtonClass(false, 'w-full text-amber-800 dark:text-amber-200')}
               onClick={onOpenDuplicates}
             >
-              <Copy className="size-3.5 opacity-70" />
+              <Copy className="size-3.5" />
               <span className="min-w-0 truncate">Duplicates</span>
               <Badge className="ml-auto shrink-0 bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200">
                 {duplicatesCount}
@@ -1603,53 +1630,43 @@ export function Sidebar({
         ) : null}
       </nav>
       </ScrollArea>
-      <div className="min-w-0 border-t px-3 py-2">
-        <div className="group/settings relative">
-          <Button
-            variant="ghost"
-            className={navButtonClass(
-              false,
-              'w-full group-hover/settings:bg-black/[0.05] dark:group-hover/settings:bg-white/[0.08]',
-            )}
-            title={hasAppUpdate ? 'App update available' : undefined}
-            onClick={onOpenSettings}
-          >
-            <Settings className="size-3.5 opacity-70" />
-            <span className="min-w-0 truncate">Settings</span>
-            {hasAppUpdate ? (
-              <span
-                aria-hidden="true"
-                className="ml-auto inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-medium tracking-wide uppercase invisible"
-              >
-                {appUpdateBadgeText(appUpdateInstall?.phase, appUpdateInstall?.percent)}
-              </span>
-            ) : null}
-          </Button>
-          {hasAppUpdate ? (
+      <div data-sidebar-footer="" className="flex min-w-0 items-center gap-2 px-3 py-3">
+        <Tooltip>
+          <TooltipTrigger asChild>
             <button
               type="button"
-              className={cn(
-                'absolute top-1/2 right-2.5 z-10 -translate-y-1/2',
-                'inline-flex cursor-pointer items-center rounded-md px-1.5 py-0.5 text-[10px] font-medium tracking-wide uppercase',
-                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 focus-visible:ring-offset-2 focus-visible:ring-offset-background',
-                appUpdateInstall?.phase === 'error'
-                  ? 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-400'
-                  : 'bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-400',
-              )}
-              aria-label={appUpdateBadgeLabel(appUpdateVersion || 'the new version', appUpdateInstall?.phase)}
-              aria-busy={appUpdateClickIgnored(appUpdateInstall?.phase) || undefined}
-              title={appUpdateInstall?.phase === 'error' ? appUpdateInstall.error : undefined}
-              onClick={(event) => {
-                event.preventDefault()
-                event.stopPropagation()
-                if (appUpdateClickIgnored(appUpdateInstall?.phase)) return
-                onInstallAppUpdate?.()
-              }}
+              aria-label="Settings"
+              className="inline-flex size-6 items-center justify-center rounded-[6px] text-[var(--sidebar-muted)] hover:bg-[var(--sidebar-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--sidebar)]"
+              onClick={onOpenSettings}
             >
-              {appUpdateBadgeText(appUpdateInstall?.phase, appUpdateInstall?.percent)}
+              <Settings className="size-[15px]" strokeWidth={1.75} aria-hidden />
             </button>
-          ) : null}
-        </div>
+          </TooltipTrigger>
+          <TooltipContent>Settings</TooltipContent>
+        </Tooltip>
+        {hasAppUpdate ? (
+          <button
+            type="button"
+            className={cn(
+              'inline-flex cursor-pointer items-center rounded-md px-1.5 py-0.5 text-[10px] font-medium tracking-wide uppercase',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+              appUpdateInstall?.phase === 'error'
+                ? 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-400'
+                : 'bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-400',
+            )}
+            aria-label={appUpdateBadgeLabel(appUpdateVersion || 'the new version', appUpdateInstall?.phase)}
+            aria-busy={appUpdateClickIgnored(appUpdateInstall?.phase) || undefined}
+            title={appUpdateInstall?.phase === 'error' ? appUpdateInstall.error : undefined}
+            onClick={(event) => {
+              event.preventDefault()
+              event.stopPropagation()
+              if (appUpdateClickIgnored(appUpdateInstall?.phase)) return
+              onInstallAppUpdate?.()
+            }}
+          >
+            {appUpdateBadgeText(appUpdateInstall?.phase, appUpdateInstall?.percent)}
+          </button>
+        ) : null}
       </div>
       </div>
       <SidebarResizeHandle
