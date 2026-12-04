@@ -141,6 +141,8 @@ function expandedCardButton(card: HTMLElement, retry: HTMLElement): HTMLElement 
 function cardButtonForRetry(retry: HTMLElement): HTMLElement | null {
   const parent = retry.parentElement
   if (parent) {
+    const marked = parent.querySelector('[data-instance-select]')
+    if (marked instanceof HTMLElement && marked !== retry && !isDisabledTarget(marked)) return marked
     const buttons = parent.querySelectorAll(':scope > button')
     for (let index = 0; index < buttons.length; index += 1) {
       const button = buttons[index] as HTMLElement | undefined

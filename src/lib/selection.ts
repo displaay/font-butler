@@ -217,6 +217,9 @@ function isActivateTarget(target: EventTarget | null): boolean {
   return typeof element.getAttribute === 'function' && element.getAttribute('role') === 'button'
 }
 
+/** Key that opens the Tester while a family is inspected. Empty hides the keycap. */
+export const SPECIMEN_SHORTCUT_KEY = 'f'
+
 export function shortcutAction(event: KeyboardEvent, options?: { suspended?: boolean }): ShortcutAction | null {
   if (options?.suspended) return null
   if (event.defaultPrevented) return null
@@ -228,7 +231,12 @@ export function shortcutAction(event: KeyboardEvent, options?: { suspended?: boo
   if (event.key === ' ' && !isActivateTarget(event.target)) return 'quickLook'
   if (event.key === 'Escape') return 'collapse'
   if (event.key === 'Enter' && !isActivateTarget(event.target)) return 'inspect'
-  if (event.key === 'f' || event.key === 'F') return 'specimen'
+  if (
+    SPECIMEN_SHORTCUT_KEY &&
+    event.key.toLowerCase() === SPECIMEN_SHORTCUT_KEY.toLowerCase()
+  ) {
+    return 'specimen'
+  }
   if (event.key === 'Backspace' || event.key === 'Delete') return 'remove'
   if (event.key === 'i' || event.key === 'I') return 'install'
   if (event.key === 'd' || event.key === 'D') return 'deactivate'

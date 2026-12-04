@@ -84,6 +84,21 @@
   --row-dot-idle: #7f7f88;
   --row-dot-installed: #15803d;
   --row-style-line: #f7f7f8;
+  --detail-primary: #18181b;
+  --detail-primary-ink: #ffffff;
+  --detail-primary-hover: #27272a;
+  --detail-control: #f4f4f5;
+  --detail-control-ink: #18181b;
+  --detail-control-hover: #e4e4e7;
+  --detail-danger: #b91c1c;
+  --detail-danger-fill: #f4f4f5;
+  --detail-danger-fill-hover: #e4e4e7;
+  --detail-chip: #f4f4f5;
+  --detail-chip-ink: #18181b;
+  --detail-chip-on: #18181b;
+  --detail-chip-on-ink: #ffffff;
+  --detail-warn: #92400e;
+  --detail-focus-ring: #71717a;
 }
 
 .dark {
@@ -140,6 +155,21 @@
   --row-dot-idle: #85858e;
   --row-dot-installed: #22c55e;
   --row-style-line: #1c1c1e;
+  --detail-primary: #fafafa;
+  --detail-primary-ink: #18181b;
+  --detail-primary-hover: #e4e4e7;
+  --detail-control: #27272a;
+  --detail-control-ink: #fafafa;
+  --detail-control-hover: #3f3f46;
+  --detail-danger: #fca5a5;
+  --detail-danger-fill: #27272a;
+  --detail-danger-fill-hover: #3f3f46;
+  --detail-chip: #27272a;
+  --detail-chip-ink: #fafafa;
+  --detail-chip-on: #fafafa;
+  --detail-chip-on-ink: #18181b;
+  --detail-warn: #fbbf24;
+  --detail-focus-ring: #71717a;
 }
 
 * {
@@ -263,6 +293,47 @@ body {
 .library-row-divider {
   height: 1px;
   background: var(--row-hairline);
+}
+
+.detail-instance-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.detail-instance-row + .detail-instance-row {
+  box-shadow: inset 0 1px 0 var(--row-hairline);
+}
+
+.detail-instance-row:hover,
+.detail-instance-row:focus-within,
+.detail-instance-row[data-selected='true'] {
+  border-radius: 8px;
+  background: var(--row-hover);
+  box-shadow: none;
+}
+
+.detail-instance-row:hover + .detail-instance-row,
+.detail-instance-row:focus-within + .detail-instance-row,
+.detail-instance-row[data-selected='true'] + .detail-instance-row {
+  box-shadow: none;
+}
+
+.detail-instance-actions {
+  max-width: 0;
+  opacity: 0;
+}
+
+.detail-instance-row:hover .detail-instance-actions,
+.detail-instance-row:focus-within .detail-instance-actions {
+  max-width: 16rem;
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .detail-instance-actions {
+    max-width: 16rem;
+    opacity: 1;
+  }
 }
 
 .library-band[data-row-hot='true'] > .library-row-divider,

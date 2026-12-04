@@ -76,7 +76,9 @@ function useAnchoredMenu(placement: MenuPlacement, align: MenuAlign) {
       setOpen(false)
     }
     function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') setOpen(false)
+      if (event.key !== 'Escape') return
+      setOpen(false)
+      rootRef.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]')?.focus()
     }
     document.addEventListener('mousedown', onDoc)
     document.addEventListener('keydown', onKey)
@@ -120,6 +122,28 @@ function PortaledMenu({
 }
 
 type SplitActionVariant = 'destructive' | 'success'
+type SplitAppearance = 'solid' | 'quiet'
+
+const menuItemFocus =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--background)]'
+
+const quietPrimaryFocus =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--detail-focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--background)]'
+
+const quietSplitClass: Record<SplitActionVariant, string> = {
+  destructive:
+    '!border-0 !bg-[var(--detail-danger-fill)] !text-[var(--detail-danger)] !shadow-none hover:!bg-[var(--detail-danger-fill-hover)]',
+  success:
+    '!border-0 !bg-[var(--detail-primary)] !text-[var(--detail-primary-ink)] !shadow-none hover:!bg-[var(--detail-primary-hover)]',
+}
+
+const quietChevronBorder: Record<SplitActionVariant, string> = {
+  destructive: '!border-l !border-black/10 dark:!border-white/15',
+  success: '!border-l !border-white/25',
+}
+
+const quietMenuClass =
+  'rounded-[10px] border-[var(--row-hairline)] shadow-[0_8px_24px_rgba(0,0,0,0.08)]'
 
 const splitChevronBorder: Record<SplitActionVariant, string> = {
   destructive: 'border-l !border-red-200/70 dark:!border-red-500/20',
@@ -127,7 +151,7 @@ const splitChevronBorder: Record<SplitActionVariant, string> = {
 }
 
 const splitMenuItemClass: Record<SplitActionVariant, string> = {
-  destructive: 'text-destructive hover:bg-red-100 dark:hover:bg-red-500/20',
+  destructive: 'text-[var(--detail-danger)] hover:bg-[var(--detail-danger-fill-hover)]',
   success: 'hover:bg-muted',
 }
 
@@ -142,6 +166,7 @@ function SplitActionButton({
   menuPlacement = 'down',
   menuAlign = 'end',
   extraFallbackIcon,
+  appearance = 'solid',
 }: {
   busy: boolean
   variant: SplitActionVariant
@@ -153,12 +178,17 @@ function SplitActionButton({
   menuPlacement?: 'up' | 'down'
   menuAlign?: MenuAlign
   extraFallbackIcon: ReactNode
+  appearance?: SplitAppearance
 }) {
   const { open, setOpen, rootRef, menuRef, coords } = useAnchoredMenu(menuPlacement, menuAlign)
 
+  const quiet = appearance === 'quiet'
+  const face = quiet ? quietSplitClass[variant] : undefined
+  const focus = quiet ? (variant === 'success' ? quietPrimaryFocus : menuItemFocus) : undefined
+
   if (extras.length === 0) {
     return (
-      <Button size="sm" variant={variant} disabled={busy} onClick={onClick}>
+      <Button size="sm" variant={variant} disabled={busy} className={cn(face, focus)} onClick={onClick}>
         {icon} {label}
       </Button>
     )
@@ -170,7 +200,7 @@ function SplitActionButton({
         size="sm"
         variant={variant}
         disabled={busy}
-        className="rounded-r-none"
+        className={cn('rounded-r-none', face, focus)}
         onClick={onClick}
       >
         {icon} {label}
@@ -182,21 +212,27 @@ function SplitActionButton({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={chevronLabel}
-        className={cn('rounded-l-none px-1.5', splitChevronBorder[variant])}
+        className={cn(
+          'rounded-l-none px-1.5',
+          quiet ? quietChevronBorder[variant] : splitChevronBorder[variant],
+          face,
+          focus,
+        )}
         onClick={() => setOpen((value) => !value)}
       >
         <ChevronDown />
       </Button>
       {open ? (
-        <PortaledMenu menuRef={menuRef} coords={coords} className="min-w-52">
+        <PortaledMenu menuRef={menuRef} coords={coords} className={cn('min-w-52', quiet && quietMenuClass)}>
           {extras.map((item) => (
             <div key={item.key}>
-              {item.separatorBefore ? <div className="my-1 h-px bg-border" role="separator" /> : null}
+              {item.separatorBefore ? <div className="my-1 h-px bg-[var(--row-hairline)]" role="separator" /> : null}
               <button
                 type="button"
                 role="menuitem"
                 className={cn(
                   'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none',
+                  menuItemFocus,
                   splitMenuItemClass[variant],
                 )}
                 onClick={() => {
@@ -221,12 +257,14 @@ export function SplitInstallButton({
   extras,
   onInstall,
   menuPlacement = 'down',
+  appearance = 'solid',
 }: {
   busy: boolean
   label: string
   extras: SplitUninstallExtra[]
   onInstall: () => void
   menuPlacement?: 'up' | 'down'
+  appearance?: SplitAppearance
 }) {
   return (
     <SplitActionButton
@@ -240,6 +278,7 @@ export function SplitInstallButton({
       menuPlacement={menuPlacement}
       menuAlign="start"
       extraFallbackIcon={<CirclePlus className="size-4 shrink-0" />}
+      appearance={appearance}
     />
   )
 }
@@ -250,12 +289,14 @@ export function SplitUninstallButton({
   extras,
   onUninstall,
   menuPlacement = 'down',
+  appearance = 'solid',
 }: {
   busy: boolean
   uninstallLabel: string
   extras: SplitUninstallExtra[]
   onUninstall: () => void
   menuPlacement?: 'up' | 'down'
+  appearance?: SplitAppearance
 }) {
   return (
     <SplitActionButton
@@ -268,6 +309,7 @@ export function SplitUninstallButton({
       chevronLabel="More uninstall actions"
       menuPlacement={menuPlacement}
       extraFallbackIcon={<Trash2 className="size-4 shrink-0" />}
+      appearance={appearance}
     />
   )
 }
@@ -284,19 +326,25 @@ export function DropdownActionButton({
   icon = <FolderOpen />,
   items,
   menuPlacement = 'down',
+  appearance = 'solid',
 }: {
   busy?: boolean
   label: string
   icon?: ReactNode
   items: DropdownActionItem[]
   menuPlacement?: 'up' | 'down'
+  appearance?: SplitAppearance
 }) {
   const { open, setOpen, rootRef, menuRef, coords } = useAnchoredMenu(menuPlacement, 'start')
+  const quiet = appearance === 'quiet'
+  const face = quiet
+    ? '!h-7 !rounded-[8px] !border-0 !bg-[var(--detail-control)] !px-2.5 !text-[13px] !font-medium !text-[var(--detail-control-ink)] !shadow-none hover:!bg-[var(--detail-control-hover)]'
+    : undefined
 
   if (items.length === 0) return null
   if (items.length === 1) {
     return (
-      <Button size="sm" variant="outline" disabled={busy} onClick={items[0]!.onSelect}>
+      <Button size="sm" variant="outline" disabled={busy} className={cn(face, quiet && menuItemFocus)} onClick={items[0]!.onSelect}>
         {icon} {label}
       </Button>
     )
@@ -310,19 +358,23 @@ export function DropdownActionButton({
         disabled={busy}
         aria-haspopup="menu"
         aria-expanded={open}
+        className={cn(face, quiet && menuItemFocus)}
         onClick={() => setOpen((value) => !value)}
       >
         {icon} {label}
         <ChevronDown />
       </Button>
       {open ? (
-        <PortaledMenu menuRef={menuRef} coords={coords}>
+        <PortaledMenu menuRef={menuRef} coords={coords} className={quiet ? quietMenuClass : undefined}>
           {items.map((item) => (
             <button
               key={item.key}
               type="button"
               role="menuitem"
-              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-muted"
+              className={cn(
+                'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-muted',
+                menuItemFocus,
+              )}
               onClick={() => {
                 setOpen(false)
                 item.onSelect()

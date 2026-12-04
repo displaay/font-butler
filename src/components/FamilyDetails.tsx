@@ -50,10 +50,10 @@ export function FamilyDetailsEditor({
   const comment = draft && draft.familyKey === familyKey ? draft.text : storedComment
 
   return (
-    <div className="space-y-3" data-family-details>
+    <div className="space-y-4" data-family-details>
       <div>
-        <h3 className="text-sm font-medium">Rating</h3>
-        <div className="mt-1 flex items-center gap-1" role="radiogroup" aria-label="Family rating">
+        <h3 className="text-[13px] font-medium text-[var(--row-ink)]">Rating</h3>
+        <div className="mt-1 flex items-center gap-0.5" role="radiogroup" aria-label="Family rating">
           {[1, 2, 3, 4, 5].map((stars) => (
             <button
               key={stars}
@@ -61,11 +61,11 @@ export function FamilyDetailsEditor({
               role="radio"
               aria-checked={rating === stars}
               aria-label={`${stars} star${stars === 1 ? '' : 's'}`}
-              className="p-0.5 text-muted-foreground hover:text-foreground"
+              className="rounded-sm p-0.5 text-[var(--row-ink-muted)] hover:text-[var(--row-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--background)]"
               onClick={() => onRating(familyKey, rating === stars ? null : stars)}
             >
               <Star
-                className={cn('size-4', rating !== null && stars <= rating && 'fill-current text-foreground')}
+                className={cn('size-4', rating !== null && stars <= rating && 'fill-current text-[var(--row-ink)]')}
               />
             </button>
           ))}
@@ -74,7 +74,7 @@ export function FamilyDetailsEditor({
               type="button"
               size="sm"
               variant="ghost"
-              className="ml-1 h-6 px-1.5 text-xs"
+              className="ml-1 h-6 px-1.5 text-xs text-[var(--row-meta)] focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)]"
               onClick={() => onRating(familyKey, null)}
             >
               Clear
@@ -83,19 +83,20 @@ export function FamilyDetailsEditor({
         </div>
       </div>
       <div>
-        <h3 className="text-sm font-medium">Comment</h3>
+        <h3 className="text-[13px] font-medium text-[var(--row-ink)]">Comment</h3>
         <textarea
           value={comment}
           aria-label="Family comment"
           placeholder="Add a comment for this family…"
-          className="mt-1 min-h-16 w-full rounded-md border bg-transparent px-2 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="mt-1 min-h-16 w-full resize-none rounded-[8px] border-0 bg-[var(--detail-control)] px-2.5 py-2 text-[13px] text-[var(--detail-control-ink)] outline-none placeholder:text-[var(--row-ink-muted)] focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)]"
           onChange={(event) => setDraft({ familyKey, text: event.target.value })}
         />
-        <div className="mt-1 flex justify-end">
+        <div className="mt-1.5 flex justify-end">
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant="ghost"
+            className="h-7 px-2 text-[13px] text-[var(--row-meta)] focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] disabled:text-[var(--row-ink-muted)]"
             disabled={!draft || draft.familyKey !== familyKey || comment === storedComment}
             onClick={() => {
               onComment(familyKey, comment)
