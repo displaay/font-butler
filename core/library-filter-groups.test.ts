@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   defaultLibraryFilterGroups,
+  hideLibraryFilterGroup,
   moveLibraryFilterGroup,
   moveVisibleLibraryFilterGroup,
   normalizeLibraryFilterGroups,
@@ -75,6 +76,29 @@ test('moving a visible group up or down leaves hidden groups in their slots', ()
   assert.equal(down[3]?.id, 'foundry')
   assert.equal(down[3]?.visible, false)
   assert.equal(down.length, interleaved.length)
+})
+
+test('hiding a visible group keeps every group in its slot', () => {
+  const groups = defaultLibraryFilterGroups()
+  const hidden = hideLibraryFilterGroup(groups, 'type')
+  assert.notEqual(hidden, groups)
+  assert.equal(hidden.find((group) => group.id === 'type')?.visible, false)
+  assert.equal(hidden.find((group) => group.id === 'status')?.visible, true)
+  assert.deepEqual(
+    hidden.map((group) => group.id),
+    groups.map((group) => group.id),
+  )
+  assert.equal(hideLibraryFilterGroup(hidden, 'type'), hidden)
+  assert.equal(hideLibraryFilterGroup(groups, 'classification'), groups)
+  assert.equal(hideLibraryFilterGroup(groups, 'missing'), groups)
+
+  const placed = hideLibraryFilterGroup(interleaved, 'source')
+  assert.equal(placed.find((group) => group.id === 'source')?.visible, false)
+  assert.equal(placed[1]?.id, 'classification')
+  assert.equal(placed[1]?.visible, false)
+  assert.equal(placed[3]?.id, 'foundry')
+  assert.equal(placed[3]?.visible, false)
+  assert.equal(placed.length, interleaved.length)
 })
 
 test('dropping a visible group on itself or an invalid target is a no-op', () => {

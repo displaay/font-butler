@@ -90,6 +90,7 @@ import {
   LIBRARY_FILTER_GROUPS_KEY,
   LIBRARY_FILTER_GROUP_LABELS,
   defaultLibraryFilterGroups,
+  hideLibraryFilterGroup,
   moveVisibleLibraryFilterGroup,
   readLibraryFilterGroups,
   withoutGroupFilters,
@@ -326,6 +327,12 @@ export function LibraryFiltersPanel({
   )
 }
 
+function pointOutsideColumn(column: Element | null, x: number, y: number): boolean {
+  if (!column) return false
+  const rect = column.getBoundingClientRect()
+  return x < rect.left || x > rect.right || y < rect.top || y > rect.bottom
+}
+
 export function LibraryFilterGroups({
   groups = defaultLibraryFilterGroups(),
   libraryFilters,
@@ -350,11 +357,51 @@ export function LibraryFilterGroups({
   } | null>(null)
   const draggingRef = useRef<LibraryFilterGroupId | null>(null)
   const suppressClickRef = useRef(false)
+  const columnRef = useRef<Element | null>(null)
+  const stopWatchingDropRef = useRef<(() => void) | null>(null)
+
+  function stopWatchingDrop() {
+    stopWatchingDropRef.current?.()
+    stopWatchingDropRef.current = null
+  }
 
   function clearDrag() {
+    stopWatchingDrop()
+    columnRef.current = null
     draggingRef.current = null
     setDraggingId(null)
     setDropHint(null)
+  }
+
+  function watchForColumnDrop(column: Element | null) {
+    stopWatchingDrop()
+    columnRef.current = column
+    const groupsAtDrag = groups
+    const reorderAtDrag = onReorder
+    // Escape cancels a native drag without a drop, and keyboard events are
+    // suppressed until dragend. Hide only when a drop event actually lands
+    // outside the column; dragend just clears the gesture.
+    function onDragOver(event: DragEvent) {
+      if (!draggingRef.current) return
+      event.preventDefault()
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+    }
+    function onDrop(event: DragEvent) {
+      const id = draggingRef.current
+      if (!id || !reorderAtDrag) return
+      event.preventDefault()
+      if (!pointOutsideColumn(columnRef.current, event.clientX, event.clientY)) return
+      const next = hideLibraryFilterGroup(groupsAtDrag, id)
+      clearDrag()
+      if (next === groupsAtDrag) return
+      reorderAtDrag(next)
+    }
+    window.addEventListener('dragover', onDragOver)
+    window.addEventListener('drop', onDrop)
+    stopWatchingDropRef.current = () => {
+      window.removeEventListener('dragover', onDragOver)
+      window.removeEventListener('drop', onDrop)
+    }
   }
 
   useEffect(() => {
@@ -366,6 +413,8 @@ export function LibraryFilterGroups({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [draggingId])
+
+  useEffect(() => () => stopWatchingDrop(), [])
 
   function toggleFilter(id: LibraryFilter) {
     onLibraryFiltersChange(
@@ -497,6 +546,7 @@ export function LibraryFilterGroups({
                   event.dataTransfer.setData('text/plain', pref.id)
                   draggingRef.current = pref.id
                   suppressClickRef.current = true
+                  watchForColumnDrop(event.currentTarget.closest('[data-sidebar-column]'))
                   setDraggingId(pref.id)
                   setDropHint(null)
                 }}
@@ -1030,6 +1080,7 @@ export function Sidebar({
 
   return (
     <aside
+      data-sidebar-column=""
       className="sidebar-column relative flex h-auto w-full min-w-0 shrink-0 flex-col overflow-visible border-b bg-sidebar text-sidebar-foreground md:h-full md:max-h-full md:border-r md:border-b-0"
       style={{ '--sidebar-width': `${sidebarResize.width}px` } as CSSProperties}
     >
