@@ -16,6 +16,96 @@ export const APP_UPDATE_FEED_URL = `https://github.com/${OWNER}/${APP_UPDATE_GIT
 /** Pinned Displaay EULA page opened from the retail sync consent dialog. Keep in sync with `RETAIL_EULA_URL`. */
 export const RETAIL_EULA_EXTERNAL_URL = 'https://displaay.net/help/licenses#read-full-terms'
 
+const MAX_SEMVER_LENGTH = 64
+const SEMVER_PATTERN =
+  /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/
+const NUMERIC_PRERELEASE_PATTERN = /^(0|[1-9]\d{0,8})$/
+
+export function normalizeVersion(raw) {
+  return String(raw ?? '').trim().replace(/^v/i, '')
+}
+
+export function parseSemver(raw) {
+  if (typeof raw !== 'string') return null
+  const normalized = normalizeVersion(raw)
+  if (!normalized || normalized.length > MAX_SEMVER_LENGTH) return null
+  const match = SEMVER_PATTERN.exec(normalized)
+  if (!match) return null
+  const major = Number.parseInt(match[1], 10)
+  const minor = Number.parseInt(match[2], 10)
+  const patch = Number.parseInt(match[3], 10)
+  if (!Number.isSafeInteger(major) || !Number.isSafeInteger(minor) || !Number.isSafeInteger(patch)) {
+    return null
+  }
+  const preRaw = match[4] ?? ''
+  const prerelease = []
+  if (preRaw) {
+    for (const part of preRaw.split('.')) {
+      if (!part) return null
+      if (/^\d+$/.test(part)) {
+        if (!NUMERIC_PRERELEASE_PATTERN.test(part)) return null
+        const value = Number.parseInt(part, 10)
+        if (!Number.isSafeInteger(value)) return null
+        prerelease.push({ numeric: true, value })
+      } else {
+        prerelease.push({ numeric: false, value: part })
+      }
+    }
+  }
+  return {
+    normalized,
+    major,
+    minor,
+    patch,
+    core: [major, minor, patch],
+    prerelease,
+    isPrerelease: prerelease.length > 0,
+  }
+}
+
+function compareParsedSemver(left, right) {
+  for (let i = 0; i < 3; i += 1) {
+    if (left.core[i] < right.core[i]) return -1
+    if (left.core[i] > right.core[i]) return 1
+  }
+  if (!left.isPrerelease && !right.isPrerelease) return 0
+  if (!left.isPrerelease) return 1
+  if (!right.isPrerelease) return -1
+  const len = Math.min(left.prerelease.length, right.prerelease.length)
+  for (let i = 0; i < len; i += 1) {
+    const a = left.prerelease[i]
+    const b = right.prerelease[i]
+    if (a.numeric && b.numeric) {
+      if (a.value < b.value) return -1
+      if (a.value > b.value) return 1
+      continue
+    }
+    if (a.numeric !== b.numeric) return a.numeric ? -1 : 1
+    if (a.value < b.value) return -1
+    if (a.value > b.value) return 1
+  }
+  if (left.prerelease.length < right.prerelease.length) return -1
+  if (left.prerelease.length > right.prerelease.length) return 1
+  return 0
+}
+
+/** Strict semver comparison. Returns -1 if a < b, 0 if equal (or invalid), 1 if a > b. Never NaN. */
+export function compareVersions(a, b) {
+  const left = parseSemver(typeof a === 'string' ? a : String(a ?? ''))
+  const right = parseSemver(typeof b === 'string' ? b : String(b ?? ''))
+  if (!left || !right) return 0
+  return compareParsedSemver(left, right)
+}
+
+/** True only when both versions are valid semver, `latest` > `current`, and stable users do not receive prereleases. */
+export function isNewerVersion(latest, current) {
+  const left = parseSemver(typeof latest === 'string' ? latest : String(latest ?? ''))
+  const right = parseSemver(typeof current === 'string' ? current : String(current ?? ''))
+  if (!left || !right) return false
+  if (left.isPrerelease && !right.isPrerelease) return false
+  return compareParsedSemver(left, right) > 0
+}
+
 export function configuredFeedBaseUrl(feedUrl = APP_UPDATE_FEED_URL) {
   let parsed
   try {
@@ -23,7 +113,9 @@ export function configuredFeedBaseUrl(feedUrl = APP_UPDATE_FEED_URL) {
   } catch {
     return null
   }
-  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null
+  if (parsed.protocol !== 'https:' || parsed.port !== '' || parsed.username || parsed.password) {
+    return null
+  }
   if (parsed.hostname === 'github.com') return null
   return new URL('./', parsed).href
 }
@@ -40,7 +132,9 @@ export function isAllowedAppUpdateUrl(url, feedUrl = APP_UPDATE_FEED_URL) {
   } catch {
     return false
   }
-  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return false
+  if (parsed.protocol !== 'https:' || parsed.port !== '' || parsed.username || parsed.password) {
+    return false
+  }
   if (url === RETAIL_EULA_EXTERNAL_URL) return true
   const customFeedBase = configuredFeedBaseUrl(feedUrl)
   if (customFeedBase) {
@@ -68,6 +162,22 @@ const FIREWALL_CONNECTION_CODES = new Set([
 ])
 
 const DNS_CONNECTION_CODES = new Set(['ENOTFOUND', 'EAI_AGAIN'])
+
+const FS_ERROR_MESSAGES = {
+  ENOSPC: 'There is not enough free disk space to install the update.',
+  EACCES: 'Cuttler does not have permission to write the update files.',
+  EPERM: 'Cuttler does not have permission to write the update files.',
+  EROFS: 'The destination folder is read-only and cannot be updated in place.',
+  ENOENT: 'A required update file could not be found on disk.',
+  EEXIST: 'An existing temporary update file conflicted with the update.',
+  EBUSY: 'An update file is currently in use by another process.',
+  ETXTBSY: 'An update file is currently in use by another process.',
+  EMFILE: 'Too many files are open to finish writing the update.',
+  ENFILE: 'Too many files are open to finish writing the update.',
+  ENOTDIR: 'The update destination path is not in the expected format.',
+  EISDIR: 'The update destination path is not in the expected format.',
+  EIO: 'A disk read or write error occurred while preparing the update.',
+}
 
 export function urlHostname(url) {
   try {
@@ -124,9 +234,26 @@ export function classifyAppUpdateConnectionError(error, fallbackUrl) {
   return null
 }
 
+export function classifyAppUpdateFsError(error) {
+  const code = errorCodeOf(error)
+  if (code && Object.prototype.hasOwnProperty.call(FS_ERROR_MESSAGES, code)) {
+    return FS_ERROR_MESSAGES[code]
+  }
+  if (
+    error &&
+    typeof error === 'object' &&
+    (typeof error.syscall === 'string' || typeof error.path === 'string')
+  ) {
+    return 'A file system error occurred while preparing the update.'
+  }
+  return null
+}
+
 export function formatAppUpdateErrorMessage(error, { fallbackUrl } = {}) {
   const classified = classifyAppUpdateConnectionError(error, fallbackUrl)
   if (classified) return classified
+  const fsMessage = classifyAppUpdateFsError(error)
+  if (fsMessage) return fsMessage
   if (error instanceof Error && error.message.trim()) return error.message.trim()
   return 'The update could not be checked.'
 }

@@ -140,20 +140,39 @@ test('the Updates tab does not render or count an application update', async () 
 
 test('isAllowedAppUpdateUrl rejects other hosts', () => {
   assert.equal(isAllowedAppUpdateUrl('https://github.com/displaay/font-butler/releases'), true)
+  assert.equal(isAllowedAppUpdateUrl('https://github.com:8443/displaay/font-butler/releases'), false)
   assert.equal(isAllowedAppUpdateUrl('https://example.com'), false)
   assert.equal(isAllowedAppUpdateUrl('https://displaay.net/help/licenses#read-full-terms'), true)
   assert.equal(isAllowedAppUpdateUrl('https://displaay.net/help/licenses'), false)
 })
 
-test('cold start does not await appUpdate in the boot Promise.all', async () => {
+test('appUpdateDownloadUrl and appUpdateReleaseUrl reject off-allowlist URLs', () => {
+  assert.equal(
+    appUpdateDownloadUrl({
+      preferredAsset: {
+        name: 'evil.dmg',
+        url: 'https://evil.example/evil.dmg',
+      },
+    }),
+    null,
+  )
+  assert.equal(
+    appUpdateReleaseUrl({ htmlUrl: 'https://github.com:8443/displaay/font-butler/releases' }),
+    'https://github.com/displaay/font-butler/releases',
+  )
+})
+
+test('cold start does not await appUpdate in the boot Promise.all and helper api.appUpdate is removed', async () => {
   const { readFile } = await import('node:fs/promises')
   const { fileURLToPath } = await import('node:url')
   const source = await readFile(fileURLToPath(new URL('../../src/App.tsx', import.meta.url)), 'utf8')
+  const apiSource = await readFile(fileURLToPath(new URL('../../src/lib/api.ts', import.meta.url)), 'utf8')
   const bootAll = source.match(
     /const \[catalog, settingsResult, projectResult, activityResult, duplicatesResult, retailResult\] =\s*await Promise\.all\(\[([\s\S]*?)\]\)/,
   )
   assert.ok(bootAll, 'expected cold-start Promise.all')
-  assert.equal(/api\.appUpdate\(/.test(bootAll[1]), false)
+  assert.doesNotMatch(source, /api\.appUpdate/)
+  assert.doesNotMatch(apiSource, /\/api\/app-update/)
   assert.match(source, /setLoading\(false\)[\s\S]*void loadAppUpdate\(\)/)
 })
 

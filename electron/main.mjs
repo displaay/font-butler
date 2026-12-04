@@ -2452,11 +2452,6 @@ function handleApiEvent(event) {
       deliverWatchNotices(watchNoticeBuffer.push(event.notice))
     }
   }
-  if (event.type === 'app-update' && event.update) {
-    appUpdate = event.update
-    refreshTrayMenu()
-    Menu.setApplicationMenu(buildAppMenu())
-  }
 }
 
 async function loadCatalog() {
@@ -2537,9 +2532,6 @@ function appUpdateChecker() {
       probeRuntime: () => probeInstallRuntime(),
       fetch: nodeManualFetch,
       onLog: (_level, message) => logDebug('app-update', message),
-      onEvent: (status) => {
-        broadcastAppUpdate(status)
-      },
     })
   }
   return mainAppUpdateChecker

@@ -76,7 +76,6 @@ import { useLibraryWindow } from '@/hooks/useLibraryWindow'
 import {
   api,
   isActionProgressEvent,
-  isAppUpdateEvent,
   isDuplicatesEvent,
   isNotice,
   isOperationsEvent,
@@ -653,11 +652,12 @@ function AppShell() {
   }
 
   async function loadAppUpdate(refresh = false) {
+    const desktopCheck = window.fontButlerDesktop?.checkAppUpdate
+    if (!desktopCheck) return
     setCheckingAppUpdate(true)
     try {
-      const desktopCheck = window.fontButlerDesktop?.checkAppUpdate
-      const result = desktopCheck ? await desktopCheck(refresh) : await api.appUpdate(refresh)
-      setAppUpdate(result.update)
+      const result = await desktopCheck(refresh)
+      if (result?.update) setAppUpdate(result.update)
     } catch {
       // Keep the last successful check; Settings still offers a manual retry.
     } finally {
@@ -933,10 +933,6 @@ function AppShell() {
       }
       if (isDuplicatesEvent(event)) {
         setDuplicates(event.duplicates)
-        return
-      }
-      if (isAppUpdateEvent(event)) {
-        setAppUpdate(event.update)
         return
       }
       if (

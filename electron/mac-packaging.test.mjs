@@ -632,10 +632,16 @@ test('the publish check hashes the stapled DMG and zip and does not upload a DMG
     const relativeJson = JSON.parse(readFileSync(jsonFeedPath, 'utf8'))
     assert.equal(relativeJson.files.arm64.zip.url, zipName)
     assert.equal(relativeJson.files.arm64.dmg.url, dmgName)
-    assert.deepEqual(await updateFeedFailures({ dmg, zip, feed, testFeed: true }), [])
-    const nonTestRejectsRelative = await updateFeedFailures({ dmg, zip, feed, testFeed: false })
+    assert.deepEqual(await updateFeedFailures({ dmg, zip, feed, version: '0.3.8', testFeed: true }), [])
+    const nonTestRejectsRelative = await updateFeedFailures({ dmg, zip, feed, version: '0.3.8', testFeed: false })
     assert.equal(
-      nonTestRejectsRelative.some((msg) => msg.includes('must be a GitHub release asset URL')),
+      nonTestRejectsRelative.some((msg) => msg.includes(`must be https://github.com/displaay/font-butler/releases/download/v0.3.8/${zipName}`)),
+      true,
+    )
+    await rewriteMacUpdateFeed(releaseDir)
+    const wrongPackageVersion = await updateFeedFailures({ dmg, zip, feed, version: '0.9.9', testFeed: false })
+    assert.equal(
+      wrongPackageVersion.some((msg) => msg.includes('does not match package version (0.9.9)')),
       true,
     )
   } finally {

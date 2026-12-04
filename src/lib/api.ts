@@ -12,7 +12,6 @@ import type { SmartRuleSet } from '../../shared/smart-projects.ts'
 import type {
   AdobeFontCacheInfo,
   AppSettings,
-  AppUpdateStatus,
   CatalogEntry,
   DuplicateWarning,
   DestinationCapability,
@@ -280,8 +279,6 @@ export const api = {
     json<{ tags: FamilyTag[]; familyTags: FamilyTagAssignment[] }>(
       post('/api/family-tags', { op: 'set', familyKeys, tagId, present }),
     ),
-  appUpdate: (refresh = false) =>
-    get<{ update: AppUpdateStatus }>(`/api/app-update${refresh ? '?refresh=1' : ''}`),
   system: () => get<{ faces: SystemFace[] }>('/api/system'),
   testInstalls: () => get<{ fonts: import('./testInstall').TestInstallFont[] }>('/api/test-installs'),
   uninstallTestInstalls: (paths: string[]) =>
@@ -842,13 +839,5 @@ export function isTestInstallsEvent(
 ): value is { type: 'test-installs'; fonts: import('./testInstall').TestInstallFont[] } {
   return Boolean(
     value && typeof value === 'object' && (value as { type?: string }).type === 'test-installs',
-  )
-}
-
-export function isAppUpdateEvent(
-  value: unknown,
-): value is { type: 'app-update'; update: AppUpdateStatus } {
-  return Boolean(
-    value && typeof value === 'object' && (value as { type?: string }).type === 'app-update',
   )
 }

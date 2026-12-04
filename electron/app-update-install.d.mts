@@ -4,7 +4,15 @@ export const APP_UPDATE_FEED_URL: string
 export const APP_UPDATE_AUTO_INSTALL: 'parked'
 export const APP_UPDATE_CACHE_MS: number
 export const APP_UPDATE_FETCH_TIMEOUT_MS: number
+export const APP_UPDATE_DOWNLOAD_RESPONSE_TIMEOUT_MS: number
+export const APP_UPDATE_DOWNLOAD_IDLE_TIMEOUT_MS: number
+export const APP_UPDATE_DOWNLOAD_TIMEOUT_MS: number
 export const APP_UPDATE_NOTES_LIMIT: number
+export const MAX_FEED_BYTES: number
+
+export { compareVersions, isNewerVersion, parseSemver } from './app-update.mjs'
+export function safeManifestAssetName(value: unknown): string | null
+export function normalizeSha512Base64(raw: unknown): string | null
 
 export type AppUpdateRuntimeFacts = {
   packaged?: boolean
@@ -77,6 +85,7 @@ export type UpdateCheckFetch = (
     redirect?: string
     signal?: AbortSignal
     timeoutMs?: number
+    responseTimeoutMs?: number
   },
 ) => Promise<{
   ok: boolean
@@ -95,6 +104,7 @@ export function nodeManualFetch(
     redirect?: string
     signal?: AbortSignal
     timeoutMs?: number
+    responseTimeoutMs?: number
   },
 ): Promise<{
   ok: boolean

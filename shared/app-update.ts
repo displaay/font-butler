@@ -6,7 +6,11 @@ import {
   APP_UPDATE_GITHUB_RELEASES_URL,
   RETAIL_EULA_EXTERNAL_URL,
   appUpdateRowLabel,
+  compareVersions,
   isAllowedAppUpdateUrl,
+  isNewerVersion,
+  normalizeVersion,
+  parseSemver,
 } from '../electron/app-update.mjs'
 
 export {
@@ -17,7 +21,11 @@ export {
   APP_UPDATE_GITHUB_RELEASES_URL,
   RETAIL_EULA_EXTERNAL_URL,
   appUpdateRowLabel,
+  compareVersions,
   isAllowedAppUpdateUrl,
+  isNewerVersion,
+  normalizeVersion,
+  parseSemver,
 }
 
 /** Auto-download / auto-install stay off until Apple signing and notarization land. */
@@ -58,67 +66,9 @@ export type AppUpdateStatus = {
   testFeedDataDir?: string
 }
 
-export type GithubReleaseAssetJson = {
-  name?: string
-  browser_download_url?: string
-  content_type?: string
-  size?: number
-}
-
-export type GithubReleaseJson = {
-  tag_name?: string
-  name?: string
-  body?: string | null
-  html_url?: string
-  published_at?: string | null
-  draft?: boolean
-  prerelease?: boolean
-  assets?: GithubReleaseAssetJson[]
-}
-
 export type AppUpdatePlatform = {
   platform: string
   arch: string
-}
-
-export function normalizeVersion(raw: string | null | undefined): string {
-  return (raw ?? '').trim().replace(/^v/i, '')
-}
-
-function numericParts(raw: string): { core: number[]; pre: string } {
-  const normalized = normalizeVersion(raw)
-  const [main = '0', preWithBuild = ''] = normalized.split('-')
-  const pre = preWithBuild.split('+')[0] ?? ''
-  const core = main
-    .split('.')
-    .slice(0, 3)
-    .map((part) => {
-      const match = part.match(/^\d+/)
-      return match ? Number.parseInt(match[0], 10) : 0
-    })
-  while (core.length < 3) core.push(0)
-  return { core, pre }
-}
-
-/** Compare two version strings. Returns -1 if a < b, 0 if equal, 1 if a > b. */
-export function compareVersions(a: string, b: string): number {
-  const left = numericParts(a)
-  const right = numericParts(b)
-  for (let i = 0; i < 3; i += 1) {
-    const delta = (left.core[i] ?? 0) - (right.core[i] ?? 0)
-    if (delta < 0) return -1
-    if (delta > 0) return 1
-  }
-  if (!left.pre && !right.pre) return 0
-  if (!left.pre) return 1
-  if (!right.pre) return -1
-  if (left.pre < right.pre) return -1
-  if (left.pre > right.pre) return 1
-  return 0
-}
-
-export function isNewerVersion(latest: string, current: string): boolean {
-  return compareVersions(latest, current) > 0
 }
 
 export function sanitizeAppUpdateUrl(url: string | null | undefined): string | null {
@@ -164,22 +114,6 @@ export function preferredReleaseAsset(
   return best
 }
 
-export function parseGithubReleaseAssets(raw: GithubReleaseAssetJson[] | undefined): AppUpdateAsset[] {
-  const assets: AppUpdateAsset[] = []
-  for (const item of raw ?? []) {
-    const name = (item.name ?? '').trim()
-    const url = sanitizeAppUpdateUrl(item.browser_download_url)
-    if (!name || !url) continue
-    assets.push({
-      name,
-      url,
-      contentType: item.content_type,
-      size: typeof item.size === 'number' ? item.size : undefined,
-    })
-  }
-  return assets
-}
-
 export function emptyAppUpdateStatus(
   currentVersion: string,
   extra: Partial<AppUpdateStatus> = {},
@@ -197,36 +131,6 @@ export function emptyAppUpdateStatus(
     autoInstall: APP_UPDATE_AUTO_INSTALL,
     checkedAt: extra.checkedAt ?? Date.now(),
     ...extra,
-  }
-}
-
-export function parseGithubRelease(
-  json: GithubReleaseJson,
-  currentVersion: string,
-  options: { now?: number; platform?: AppUpdatePlatform } = {},
-): AppUpdateStatus {
-  const current = normalizeVersion(currentVersion) || currentVersion
-  if (json.draft || json.prerelease) {
-    return emptyAppUpdateStatus(current, {
-      checkedAt: options.now,
-      htmlUrl: sanitizeAppUpdateUrl(json.html_url) ?? APP_UPDATE_GITHUB_RELEASES_URL,
-    })
-  }
-  const latest = normalizeVersion(json.tag_name || json.name || '')
-  const notes = typeof json.body === 'string' ? json.body.trim() : ''
-  const assets = parseGithubReleaseAssets(json.assets)
-  return {
-    currentVersion: current,
-    latestVersion: latest || null,
-    updateAvailable: latest ? isNewerVersion(latest, current) : false,
-    releaseName: (json.name ?? '').trim() || latest || null,
-    releaseNotes: notes ? notes.slice(0, APP_UPDATE_NOTES_LIMIT) : null,
-    htmlUrl: sanitizeAppUpdateUrl(json.html_url) ?? APP_UPDATE_GITHUB_RELEASES_URL,
-    publishedAt: json.published_at ?? null,
-    assets,
-    preferredAsset: preferredReleaseAsset(assets, options.platform ?? currentPlatform()),
-    autoInstall: APP_UPDATE_AUTO_INSTALL,
-    checkedAt: options.now ?? Date.now(),
   }
 }
 

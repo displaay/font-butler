@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -6,7 +7,6 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { APP_UPDATE_FEED_ENV } from '../electron/app-update-install.mjs'
 import {
-  APP_UPDATE_AUTO_INSTALL,
   APP_UPDATE_FEED_URL,
   PARKED_AUTO_INSTALL_MESSAGE,
   appUpdateRowLabel,
@@ -15,7 +15,7 @@ import {
   isAllowedAppUpdateUrl,
   isNewerVersion,
   normalizeVersion,
-  parseGithubRelease,
+  parseSemver,
   parkedAutoInstallState,
   preferredReleaseAsset,
   shouldShowUpdatesTab,
@@ -23,8 +23,11 @@ import {
   startParkedAutoInstall,
   withTimeout,
   type AppUpdateFetch,
-  type GithubReleaseJson,
 } from './app-update.ts'
+
+function sha512(label: string) {
+  return createHash('sha512').update(label).digest('base64')
+}
 
 function feedManifest(version = '0.2.0', overrides: Record<string, unknown> = {}) {
   const tag = `v${version}`
@@ -40,13 +43,13 @@ function feedManifest(version = '0.2.0', overrides: Record<string, unknown> = {}
         zip: {
           name: `Font-Buttler-${version}-arm64.zip`,
           url: `${base}/Font-Buttler-${version}-arm64.zip`,
-          sha512: 'zip-sha512-base64==',
+          sha512: sha512(`zip-${version}`),
           size: 42,
         },
         dmg: {
           name: `Font-Buttler-${version}-arm64.dmg`,
           url: `${base}/Font-Buttler-${version}-arm64.dmg`,
-          sha512: 'dmg-sha512-base64==',
+          sha512: sha512(`dmg-${version}`),
           size: 48,
         },
       },
@@ -54,7 +57,7 @@ function feedManifest(version = '0.2.0', overrides: Record<string, unknown> = {}
         dmg: {
           name: `Font-Buttler-${version}-x64.dmg`,
           url: `${base}/Font-Buttler-${version}-x64.dmg`,
-          sha512: 'x64-sha512-base64==',
+          sha512: sha512(`x64-dmg-${version}`),
           size: 40,
         },
       },
@@ -63,40 +66,12 @@ function feedManifest(version = '0.2.0', overrides: Record<string, unknown> = {}
   }
 }
 
-function release(partial: GithubReleaseJson = {}): GithubReleaseJson {
-  return {
-    tag_name: 'v0.2.0',
-    name: 'Cuttler 0.2.0',
-    body: '## Changes\n- Check GitHub Releases',
-    html_url: 'https://github.com/displaay/font-butler/releases/tag/v0.2.0',
-    published_at: '2026-09-08T12:00:00Z',
-    draft: false,
-    prerelease: false,
-    assets: [
-      {
-        name: 'Font-Buttler-0.2.0-arm64.dmg',
-        browser_download_url:
-          'https://github.com/displaay/font-butler/releases/download/v0.2.0/Font-Buttler-0.2.0-arm64.dmg',
-        content_type: 'application/x-apple-diskimage',
-        size: 42,
-      },
-      {
-        name: 'Font-Buttler-0.2.0-x64.dmg',
-        browser_download_url:
-          'https://github.com/displaay/font-butler/releases/download/v0.2.0/Font-Buttler-0.2.0-x64.dmg',
-        size: 40,
-      },
-    ],
-    ...partial,
-  }
-}
-
 function jsonFetch(status: number, body: unknown): AppUpdateFetch {
   return async () => ({
     ok: status >= 200 && status < 300,
     status,
     statusText: status === 200 ? 'OK' : 'Error',
-    text: async () => JSON.stringify(body),
+    text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
     json: async () => body,
   })
 }
@@ -107,68 +82,52 @@ test('normalizeVersion strips a leading v', () => {
   assert.equal(normalizeVersion('  V1.0.0 '), '1.0.0')
 })
 
-test('compareVersions orders numeric cores and treats pre-release as older', () => {
+test('parseSemver and compareVersions enforce strict bounded semver and numeric prerelease ordering', () => {
   assert.equal(compareVersions('0.1.1', 'v0.1.1'), 0)
   assert.equal(compareVersions('0.1.0', '0.1.1'), -1)
   assert.equal(compareVersions('0.2.0', '0.1.9'), 1)
   assert.equal(compareVersions('0.2.0-beta.1', '0.2.0'), -1)
   assert.equal(compareVersions('0.2.0', '0.2.0-beta.1'), 1)
+  assert.equal(compareVersions('0.5.0-beta.2', '0.5.0-beta.10'), -1)
+  assert.equal(compareVersions('0.5.0-beta.10', '0.5.0-beta.2'), 1)
+  assert.equal(compareVersions('0.5.0-1', '0.5.0-alpha'), -1)
   assert.equal(isNewerVersion('0.2.0', '0.1.1'), true)
   assert.equal(isNewerVersion('0.1.1', '0.1.1'), false)
   assert.equal(isNewerVersion('0.1.0', '0.1.1'), false)
-})
 
-test('parseGithubRelease flags a newer public release and parks auto-install', () => {
-  const status = parseGithubRelease(release(), '0.1.1', {
-    now: 100,
-    platform: { platform: 'darwin', arch: 'arm64' },
-  })
-  assert.equal(status.updateAvailable, true)
-  assert.equal(status.latestVersion, '0.2.0')
-  assert.equal(status.currentVersion, '0.1.1')
-  assert.equal(status.autoInstall, APP_UPDATE_AUTO_INSTALL)
-  assert.equal(status.releaseName, 'Cuttler 0.2.0')
-  assert.match(status.releaseNotes ?? '', /Check GitHub Releases/)
-  assert.equal(status.htmlUrl, 'https://github.com/displaay/font-butler/releases/tag/v0.2.0')
-  assert.equal(status.preferredAsset?.name, 'Font-Buttler-0.2.0-arm64.dmg')
-  assert.equal(appUpdateRowLabel(status), 'Cuttler 0.2.0')
-})
+  // Stable users do not get prerelease updates, while prerelease users can advance.
+  assert.equal(isNewerVersion('0.5.0-rc.1', '0.4.3'), false)
+  assert.equal(isNewerVersion('0.5.0-rc.2', '0.5.0-rc.1'), true)
+  assert.equal(isNewerVersion('0.5.0', '0.5.0-rc.1'), true)
 
-test('parseGithubRelease does not treat the current version as an update', () => {
-  const status = parseGithubRelease(release({ tag_name: 'v0.1.1', name: '0.1.1' }), '0.1.1')
-  assert.equal(status.updateAvailable, false)
-  assert.equal(appUpdateRowLabel(status), '')
-})
-
-test('parseGithubRelease ignores drafts, prereleases, and non-GitHub URLs', () => {
-  assert.equal(parseGithubRelease(release({ draft: true }), '0.1.1').updateAvailable, false)
-  assert.equal(parseGithubRelease(release({ prerelease: true }), '0.1.1').updateAvailable, false)
-  const status = parseGithubRelease(
-    release({
-      html_url: 'https://evil.example/download',
-      assets: [
-        {
-          name: 'Font-Buttler-0.2.0-arm64.dmg',
-          browser_download_url: 'https://evil.example/Font-Buttler-0.2.0-arm64.dmg',
-        },
-      ],
-    }),
-    '0.1.1',
-  )
-  assert.equal(status.htmlUrl, 'https://github.com/displaay/font-butler/releases')
-  assert.equal(status.assets.length, 0)
-  assert.equal(status.preferredAsset, null)
+  // Junk and huge numbers are rejected cleanly with no NaN or Infinity.
+  for (const bad of [
+    'junk',
+    '1.2',
+    '1.2.3.4',
+    '01.2.3',
+    '999999999999999999999999999999.0.0',
+    `1.0.0-${'a'.repeat(80)}`,
+  ]) {
+    assert.equal(parseSemver(bad), null)
+    assert.equal(isNewerVersion(bad, '0.4.3'), false)
+    assert.equal(Number.isNaN(compareVersions(bad, '0.4.3')), false)
+    assert.equal(compareVersions(bad, '0.4.3'), 0)
+  }
 })
 
 test('preferredReleaseAsset prefers a matching dmg for the running arch', () => {
-  const assets = parseGithubRelease(release(), '0.1.1').assets
+  const assets = [
+    { name: 'Font-Buttler-0.2.0-arm64.dmg', url: 'https://github.com/displaay/font-butler/releases/download/v0.2.0/Font-Buttler-0.2.0-arm64.dmg', size: 42 },
+    { name: 'Font-Buttler-0.2.0-x64.dmg', url: 'https://github.com/displaay/font-butler/releases/download/v0.2.0/Font-Buttler-0.2.0-x64.dmg', size: 40 },
+  ]
   assert.equal(
     preferredReleaseAsset(assets, { platform: 'darwin', arch: 'x64' })?.name,
     'Font-Buttler-0.2.0-x64.dmg',
   )
 })
 
-test('isAllowedAppUpdateUrl only allows this repo on github.com', () => {
+test('isAllowedAppUpdateUrl only allows this repo on github.com without custom ports', () => {
   assert.equal(isAllowedAppUpdateUrl('https://github.com/displaay/font-butler'), true)
   assert.equal(
     isAllowedAppUpdateUrl('https://github.com/displaay/font-butler/releases/tag/v0.2.0'),
@@ -180,6 +139,7 @@ test('isAllowedAppUpdateUrl only allows this repo on github.com', () => {
     ),
     true,
   )
+  assert.equal(isAllowedAppUpdateUrl('https://github.com:8443/displaay/font-butler/releases'), false)
   assert.equal(isAllowedAppUpdateUrl('https://github.com/displaay/other'), false)
   assert.equal(isAllowedAppUpdateUrl('http://github.com/displaay/font-butler'), false)
   assert.equal(isAllowedAppUpdateUrl('https://evil.example/displaay/font-butler'), false)
@@ -212,6 +172,7 @@ test('checkAppUpdate reads the static update feed URL and caches the result', as
   assert.equal(first.latestVersion, '0.2.0')
   assert.equal(first.preferredAsset?.name, 'Font-Buttler-0.2.0-arm64.dmg')
   assert.match(first.releaseNotes ?? '', /Static update feed/)
+  assert.equal(appUpdateRowLabel(first), 'Cuttler 0.2.0')
   assert.equal(second.latestVersion, '0.2.0')
   assert.equal(calls, 1)
   await checker.check({
@@ -254,6 +215,49 @@ test('checkAppUpdate follows 302 redirects to release-assets.githubusercontent.c
   assert.equal(status.latestVersion, '0.4.4')
 })
 
+test('checkAppUpdate deduplicates concurrent calls and ignores stale responses after refresh', async () => {
+  let calls = 0
+  let releaseFirst!: () => void
+  const firstGate = new Promise<void>((resolve) => {
+    releaseFirst = resolve
+  })
+  let releaseSecond!: () => void
+  const secondGate = new Promise<void>((resolve) => {
+    releaseSecond = resolve
+  })
+  const { createMainAppUpdateChecker } = await import('../electron/app-update-install.mjs')
+  const checker = createMainAppUpdateChecker({
+    cacheMs: 60_000,
+    currentVersion: '0.4.3',
+    arch: 'arm64',
+    probeRuntime: () => ({ packaged: true, developerId: true, teamId: 'A7WWML89LQ' }),
+    env: {},
+    fetch: async () => {
+      calls += 1
+      const callNumber = calls
+      if (callNumber === 1) {
+        await firstGate
+        return jsonFetch(200, feedManifest('0.4.4'))(APP_UPDATE_FEED_URL)
+      }
+      await secondGate
+      return jsonFetch(200, feedManifest('0.4.5'))(APP_UPDATE_FEED_URL)
+    },
+  })
+
+  const p1 = checker.check({ now: 1_000 })
+  const p2 = checker.check({ now: 1_000 })
+  // Refresh starts a newer sequence while p1 is still in flight.
+  const pRefresh = checker.check({ now: 2_000, refresh: true })
+  releaseSecond()
+  const refreshStatus = await pRefresh
+  assert.equal((refreshStatus as { latestVersion: string }).latestVersion, '0.4.5')
+  // Now let the older non-refresh call finish — it must NOT overwrite 0.4.5 in cache.
+  releaseFirst()
+  await Promise.all([p1, p2])
+  assert.equal(calls, 2)
+  assert.equal((checker.snapshot() as { latestVersion: string })?.latestVersion, '0.4.5')
+})
+
 test('checkAppUpdate treats a 404 static feed as up to date', async () => {
   const checker = createAppUpdateChecker()
   const status = await checker.check({
@@ -264,6 +268,43 @@ test('checkAppUpdate treats a 404 static feed as up to date', async () => {
   assert.equal(status.updateAvailable, false)
   assert.equal(status.latestVersion, null)
   assert.equal(status.error, undefined)
+})
+
+test('checkAppUpdate rejects HTML, malformed JSON, huge feeds, and prereleases for stable users', async () => {
+  const checker = createAppUpdateChecker()
+  const htmlStatus = await checker.check({
+    currentVersion: '0.4.3',
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      text: async () => '<!doctype html><html><body>Error</body></html>',
+    }),
+    now: 10,
+  })
+  assert.equal(htmlStatus.updateAvailable, false)
+  assert.match(htmlStatus.error ?? '', /not valid JSON/)
+
+  const preStatus = await checker.check({
+    currentVersion: '0.4.3',
+    arch: 'arm64',
+    fetch: jsonFetch(200, feedManifest('0.5.0-rc.1')),
+    now: 11,
+    refresh: true,
+  })
+  assert.equal(preStatus.updateAvailable, false)
+
+  const hugeStatus = await checker.check({
+    currentVersion: '0.4.3',
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      text: async () => 'x'.repeat(600 * 1024),
+    }),
+    now: 12,
+    refresh: true,
+  })
+  assert.equal(hugeStatus.updateAvailable, false)
+  assert.match(hugeStatus.error ?? '', /exceeded maximum size/)
 })
 
 test('connection refused, reset, or timeout surfaces an actionable firewall message naming the host', async () => {
@@ -448,15 +489,24 @@ files:
 
 test('a marked Developer ID build checks the loopback feed and reports TEST BUILD', async () => {
   const feed = 'http://127.0.0.1:8765/'
-  const yml = `version: 0.9.0
-files:
-  - url: Font-Buttler-0.9.0-arm64.dmg
-    sha512: abc+/=
-    size: 4
-  - url: Font-Buttler-0.9.0-arm64.zip
-    sha512: def==
-    size: 4
-`
+  const jsonFeed = feedManifest('0.9.0', {
+    files: {
+      arm64: {
+        dmg: {
+          name: 'Font-Buttler-0.9.0-arm64.dmg',
+          url: 'Font-Buttler-0.9.0-arm64.dmg',
+          sha512: sha512('local-dmg'),
+          size: 4,
+        },
+        zip: {
+          name: 'Font-Buttler-0.9.0-arm64.zip',
+          url: 'Font-Buttler-0.9.0-arm64.zip',
+          sha512: sha512('local-zip'),
+          size: 4,
+        },
+      },
+    },
+  })
   const checker = createAppUpdateChecker()
   let sawRemoteFeed = false
   const status = await checker.check({
@@ -467,21 +517,7 @@ files:
     fetch: async (url) => {
       if (url === APP_UPDATE_FEED_URL) sawRemoteFeed = true
       if (url === `${feed}latest-mac.json`) {
-        return {
-          ok: false,
-          status: 404,
-          statusText: 'Not Found',
-          json: async () => ({}),
-        }
-      }
-      if (url === `${feed}latest-mac.yml`) {
-        return {
-          ok: true,
-          status: 200,
-          statusText: 'OK',
-          json: async () => ({}),
-          text: async () => yml,
-        }
+        return jsonFetch(200, jsonFeed)(url)
       }
       throw new Error(`unexpected ${url}`)
     },
@@ -489,6 +525,7 @@ files:
   assert.equal(sawRemoteFeed, false)
   assert.equal(status.latestVersion, '0.9.0')
   assert.equal(status.updateAvailable, true)
+  assert.equal(status.preferredAsset?.url, `${feed}Font-Buttler-0.9.0-arm64.dmg`)
   assert.equal(status.testFeedBuild, true)
 })
 

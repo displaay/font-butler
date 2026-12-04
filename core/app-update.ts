@@ -30,13 +30,13 @@ export {
   isAllowedAppUpdateUrl,
   isNewerVersion,
   normalizeVersion,
-  parseGithubRelease,
+  parseSemver,
   preferredReleaseAsset,
   shouldShowUpdatesTab,
   startParkedAutoInstall,
   withTimeout,
 } from '../shared/app-update.ts'
-export type { AppUpdateAsset, AppUpdateStatus, GithubReleaseJson } from '../shared/app-update.ts'
+export type { AppUpdateAsset, AppUpdateStatus } from '../shared/app-update.ts'
 
 export type AppUpdateFetch = UpdateCheckFetch
 

@@ -26,6 +26,8 @@ test('isAllowedAppUpdateUrl only allows this GitHub repo or a custom configured 
     isAllowedAppUpdateUrl('https://github.com/displaay/font-butler/releases/tag/v0.2.0'),
     true,
   )
+  assert.equal(isAllowedAppUpdateUrl('https://github.com:8443/displaay/font-butler/releases'), false)
+  assert.equal(isAllowedAppUpdateUrl('https://user:pass@github.com/displaay/font-butler/releases'), false)
   assert.equal(isAllowedAppUpdateUrl('https://github.com/displaay/other'), false)
   assert.equal(isAllowedAppUpdateUrl('http://github.com/displaay/font-butler'), false)
   assert.equal(isAllowedAppUpdateUrl('not-a-url'), false)
@@ -33,6 +35,7 @@ test('isAllowedAppUpdateUrl only allows this GitHub repo or a custom configured 
   const customFeed = 'https://displaay.net/cuttler/latest-mac.json'
   assert.equal(isAllowedAppUpdateUrl(customFeed, customFeed), true)
   assert.equal(isAllowedAppUpdateUrl('https://displaay.net/cuttler/Cuttler-0.4.4-arm64.dmg', customFeed), true)
+  assert.equal(isAllowedAppUpdateUrl('https://displaay.net:8443/cuttler/latest-mac.json', 'https://displaay.net:8443/cuttler/latest-mac.json'), false)
   assert.equal(isAllowedAppUpdateUrl('https://displaay.net/help/other', customFeed), false)
 })
 
@@ -77,6 +80,24 @@ test('connection errors format actionable firewall messages and structured log e
     formatAppUpdateErrorMessage(new Error('Update is a test build'), { fallbackUrl: APP_UPDATE_FEED_URL }),
     'Update is a test build',
   )
+
+  const fsNoSpace = Object.assign(new Error("ENOSPC: no space left on device, write '/private/var/folders/xx/Font-Buttler.zip'"), {
+    code: 'ENOSPC',
+    path: '/private/var/folders/xx/Font-Buttler.zip',
+  })
+  const fsMsg = formatAppUpdateErrorMessage(fsNoSpace, { fallbackUrl: APP_UPDATE_FEED_URL })
+  assert.equal(fsMsg, 'There is not enough free disk space to install the update.')
+  assert.doesNotMatch(fsMsg, /\/private\/var/)
+  assert.match(formatAppUpdateLogEntry({ step: 'download', error: fsNoSpace }), /path=\/private\/var/)
+
+  const fsPerm = Object.assign(new Error("EACCES: permission denied, open '/Applications/Cuttler.app'"), {
+    code: 'EACCES',
+    path: '/Applications/Cuttler.app',
+  })
+  assert.equal(
+    formatAppUpdateErrorMessage(fsPerm, { fallbackUrl: APP_UPDATE_FEED_URL }),
+    'Cuttler does not have permission to write the update files.',
+  )
 })
 
 test('trayTooltip keeps existing copy and names an app release', () => {
@@ -117,6 +138,11 @@ test('main process runs update checks directly via nodeManualFetch and never aut
   assert.match(main, /cleanupOpenedUpdateDmgs\(\{/)
   const poll = main.slice(main.indexOf('async function loadAppUpdate'), main.indexOf('async function retailTick'))
   assert.doesNotMatch(poll, /install-app-update|appUpdateInstaller\(/)
+  assert.equal((poll.match(/broadcastAppUpdate\(/g) ?? []).length, 1)
+  const checkerSetup = main.slice(main.indexOf('function appUpdateChecker'), main.indexOf('async function loadAppUpdate'))
+  assert.doesNotMatch(checkerSetup, /broadcastAppUpdate\(/)
+  const serverIndex = readFileSync(new URL('../server/index.ts', import.meta.url), 'utf8')
+  assert.doesNotMatch(serverIndex, /\/api\/app-update/)
   assert.match(main, /Check for Updates/)
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   assert.ok(pkg.build.files.includes('electron/**/*'))

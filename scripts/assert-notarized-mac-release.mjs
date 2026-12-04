@@ -177,6 +177,7 @@ export async function updateFeedFailures({
   zip,
   feed,
   feedJson = path.join(path.dirname(feed), APP_UPDATE_FEED_FILE),
+  version = null,
   testFeed = false,
 }) {
   const feedName = path.basename(feed)
@@ -233,8 +234,14 @@ export async function updateFeedFailures({
     failures.push(`${feedJsonName} has no files.arm64 entries.`)
     return failures
   }
-  if (String(jsonDoc.version ?? '').trim() !== String(doc.version ?? '').trim()) {
+  const jsonVersion = String(jsonDoc.version ?? '').trim()
+  const ymlVersion = String(doc.version ?? '').trim()
+  const expectedVersion = version ? String(version).trim().replace(/^v/i, '') : ymlVersion
+  if (jsonVersion !== ymlVersion) {
     failures.push(`${feedJsonName} version does not match ${feedName}.`)
+  }
+  if (version && jsonVersion !== expectedVersion) {
+    failures.push(`${feedJsonName} version (${jsonVersion || 'missing'}) does not match package version (${expectedVersion}).`)
   }
   for (const [kind, name, file] of [
     ['zip', zipName, zip],
@@ -246,10 +253,15 @@ export async function updateFeedFailures({
       continue
     }
     const entryUrl = typeof entry.url === 'string' ? entry.url.trim() : ''
+    const expectedReleaseUrl = `${APP_UPDATE_GITHUB_RELEASES_URL}/download/v${expectedVersion}/${name}`
     if (!entryUrl) {
       failures.push(`${feedJsonName} ${kind} entry for ${name} is missing a url.`)
-    } else if (!testFeed && !entryUrl.startsWith(`${APP_UPDATE_GITHUB_RELEASES_URL}/download/`)) {
-      failures.push(`${feedJsonName} ${kind} url for ${name} must be a GitHub release asset URL.`)
+    } else if (testFeed) {
+      if (entryUrl !== name) {
+        failures.push(`${feedJsonName} ${kind} url for ${name} must be a relative filename for test builds.`)
+      }
+    } else if (entryUrl !== expectedReleaseUrl) {
+      failures.push(`${feedJsonName} ${kind} url for ${name} must be ${expectedReleaseUrl}.`)
     }
     if (!existsSync(file)) continue
     const sha512 = diskHashes[name] ?? (await sha512Base64(file))
@@ -820,6 +832,7 @@ export async function assertNotarizedMacRelease(
           zip: files.zip,
           feed: files.feed,
           feedJson: files.feedJson,
+          version,
           testFeed,
         })
       : []
