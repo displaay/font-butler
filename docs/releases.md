@@ -4,24 +4,21 @@ Cuttler checks [GitHub Releases](https://github.com/displaay/font-butler/release
 
 ## How the app reads releases
 
-1. The local API `GET /api/app-update` calls GitHub’s latest-release endpoint:
+1. Cuttler checks the static update manifest URL defined by `APP_UPDATE_FEED_URL` in `electron/app-update.mjs`:
 
-   `https://api.github.com/repos/displaay/font-butler/releases/latest`
+   `https://github.com/displaay/font-butler/releases/latest/download/latest-mac.json`
 
-   Drafts and prereleases are skipped (that is GitHub’s `/latest` contract).
+   Drafts and prereleases are never in `/releases/latest/download/` (that is GitHub Releases’ `/latest` contract). Pointing `APP_UPDATE_FEED_URL` at another HTTPS host (such as `displaay.net`) requires changing only that single constant.
 
-2. **Auth**
+2. **Process & firewall attribution**
 
-   - **Public repo / public releases** — no token. Unauthenticated reads work.
-   - **Private repo** — unauthenticated `GET /releases/latest` returns 404 (GitHub hides the repo). Font Butler treats that as a quiet no-update, so the app looks up to date. Until Releases are public, set a **read-only** token in `FONT_BUTLER_GITHUB_TOKEN` (or `GITHUB_TOKEN` as a fallback). Fine-grained: Contents read on `displaay/font-butler`. The token is used only for this version check, not for the update download, Install, Switch, or the local API. The file download is always unauthenticated.
+   - The check and download run directly in the Electron **main process** (`Cuttler.app/Contents/MacOS/Cuttler`) via Node’s `node:https` (`nodeManualFetch`), not in the local API `utilityProcess` (`Cuttler Helper`), a renderer, or Chromium’s network service (`electron.net`). Outbound per-app firewalls (Little Snitch, LuLu, managed firewalls) therefore see `Cuttler` itself rather than `Cuttler Helper`, and Cuttler never calls `api.github.com`.
+   - Public releases are unauthenticated: no GitHub token is read or sent.
+   - If the connection is refused, reset, or times out, Cuttler logs the step, error code, host, and URL, shows an actionable firewall-hint error naming the unreachable host, and offers a **Download manually** link to the DMG or releases page.
 
-     ```bash
-     FONT_BUTLER_GITHUB_TOKEN=ghp_... npm run electron
-     ```
+3. The manifest `version` (`v0.2.0` or `0.2.0`) is compared to the running app’s version (`app.getVersion()`). Newer means the UI and menu bar can show notes and a link.
 
-3. The tag (`v0.2.0` or `0.2.0`) is compared to `package.json` `version` (the running app). Newer means the UI and menu bar can show notes and a link.
-
-4. Results are cached for one hour. **Check for Updates…** (app menu) and **Check for updates** in Settings → General → App updates pass `?refresh=1`. The menu bar also rechecks about every six hours. The GitHub fetch has a 4s timeout. Cold start does not wait on it: the UI paints, then the check runs in the background.
+4. Results are cached for one hour. **Check for Updates…** (app menu) and **Check for updates** in Settings → General → App updates force a refresh. The menu bar also rechecks about every six hours. The feed fetch has a 4s timeout. Cold start does not wait on it: the UI paints, then the check runs in the background.
 
 5. Surfaces:
 
@@ -72,7 +69,7 @@ Build a marked higher version without editing `package.json`. The pack script wr
 FONT_BUTLER_TEST_FEED_BUILD=1 FONT_BUTLER_TEST_VERSION=0.9.0 npm run release:mac
 ```
 
-Serve `latest-mac.yml` and `Font-Buttler-0.9.0-arm64.zip` from `release/` on loopback.
+Serve `latest-mac.json`, `latest-mac.yml`, and `Font-Buttler-0.9.0-arm64.zip` from `release/` on loopback. Marked test builds write relative filenames into `latest-mac.json` so the local server resolves them against `http://127.0.0.1:8765/`.
 
 ```bash
 cd release

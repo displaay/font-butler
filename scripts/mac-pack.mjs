@@ -111,16 +111,21 @@ if (plan.keychainProfile) {
     './assert-notarized-mac-release.mjs'
   )
   const { repackLegacyUpdateZip } = await import('./repack-legacy-update-zip.mjs')
+  const { MAC_RELEASE_NOTES } = await import('./upload-mac-release.mjs')
   try {
     const version = releaseAssetVersion(readPackVersion(repoRoot), process.env)
     const zipPath = path.join(repoRoot, 'release', macReleaseAssetNames(version).zip)
-    if (!testFeedBuildRequested(process.env)) {
+    const isTestFeedBuild = testFeedBuildRequested(process.env)
+    if (!isTestFeedBuild) {
       const rewritten = repackLegacyUpdateZip(zipPath)
       console.log(
         `Update zip now contains ${rewritten.appName} so 0.3.x clients can install this release.`,
       )
     }
-    await rewriteMacUpdateFeed(path.join(repoRoot, 'release'))
+    await rewriteMacUpdateFeed(path.join(repoRoot, 'release'), {
+      releaseNotes: isTestFeedBuild ? null : MAC_RELEASE_NOTES,
+      relativeUrls: isTestFeedBuild,
+    })
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error))
     process.exit(1)

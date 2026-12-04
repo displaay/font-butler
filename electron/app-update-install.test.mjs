@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
+import http from 'node:http'
 import { Readable, Writable } from 'node:stream'
 import nodeFs from 'node:fs'
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -10,35 +11,48 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { releaseFeedOverrideFailures, updateFeedFailures } from '../scripts/assert-notarized-mac-release.mjs'
+import { rewriteMacUpdateFeed } from '../scripts/mac-dmg-staple.mjs'
 import { rawFs } from './raw-fs.mjs'
 import { isNewerVersion as sharedIsNewerVersion } from '../shared/app-update.ts'
 import {
   APP_UPDATE_FEED_ENV,
+  APP_UPDATE_FEED_URL,
   DEVELOPER_ID_TEAM,
-  GITHUB_LATEST_API,
+  MAX_FEED_BYTES,
   buildMacSwapScript,
+  createAppUpdateInstaller,
+  createMainAppUpdateChecker,
   detectAppUpdateRuntime,
+  downloadVerifiedFile,
   findUpdateAppBundle,
   cleanupOpenedUpdateDmgs,
-  createAppUpdateInstaller,
   isAllowedUpdateRequest,
   isNewerVersion,
   isUpdateDmgMounted,
   macArm64ArchiveName,
+  nodeManualFetch,
+  normalizeSha512Base64,
   normalizeTestFeedUrl,
+  parseAppUpdateFeedJson,
   parseLatestMacYml,
   readAppTestFeedMarker,
   readAsarFile,
   readBundleShortVersion,
   rememberOpenedDmg,
   resolveUpdateFeedUrl,
-  selectExactArm64Assets,
+  safeManifestAssetName,
+  selectInstallEntryFromFeed,
   selectInstallMode,
   unpackZipArchive,
   updateDownloadHeaders,
+  verifyDownloadedDeveloperIdApp,
 } from './app-update-install.mjs'
 
 const TEAM = DEVELOPER_ID_TEAM
+
+function createArm64Installer(deps) {
+  return createAppUpdateInstaller({ arch: 'arm64', ...deps })
+}
 
 function sha512(bytes) {
   return createHash('sha512').update(bytes).digest('base64')
@@ -69,6 +83,47 @@ function yml(version, files) {
     lines.push(`  - url: ${file.name}`, `    sha512: ${file.sha512}`, `    size: ${file.size}`)
   }
   return `${lines.join('\n')}\n`
+}
+
+function feedJsonText(version, files, { releaseNotes = null, htmlUrl } = {}) {
+  const tag = `v${version}`
+  const base = `https://github.com/displaay/font-butler/releases/download/${tag}`
+  const arm64 = {}
+  for (const file of files) {
+    const kind = file.name.endsWith('.zip') ? 'zip' : file.name.endsWith('.dmg') ? 'dmg' : null
+    if (!kind) continue
+    arm64[kind] = {
+      name: file.name,
+      url: file.url ?? `${base}/${file.name}`,
+      sha512: file.sha512,
+      size: file.size,
+    }
+  }
+  return JSON.stringify({
+    version,
+    releaseName: `Cuttler ${version}`,
+    releaseNotes,
+    htmlUrl: htmlUrl ?? `https://github.com/displaay/font-butler/releases/tag/${tag}`,
+    releaseDate: '2026-09-08T12:00:00Z',
+    files: { arm64 },
+  })
+}
+
+function feedJsonFromYml(ymlText, baseUrl) {
+  const parsed = parseLatestMacYml(ymlText)
+  const cleanBase = baseUrl ? String(baseUrl).replace(/\/+$/, '') : null
+  return feedJsonText(
+    parsed.version,
+    parsed.files.map((entry) => {
+      const name = path.basename(entry.url)
+      return {
+        name,
+        ...(cleanBase ? { url: `${cleanBase}/${name}` } : {}),
+        sha512: entry.sha512,
+        size: entry.size,
+      }
+    }),
+  )
 }
 
 function infoPlist(version) {
@@ -112,23 +167,6 @@ function signedRuntime(extra = {}) {
   }
 }
 
-function releaseJson(version, extraAssets = []) {
-  const tag = `v${version}`
-  const base = `https://github.com/displaay/font-butler/releases/download/${tag}`
-  const names = [
-    macArm64ArchiveName(version, 'dmg'),
-    macArm64ArchiveName(version, 'zip'),
-    'latest-mac.yml',
-    ...extraAssets,
-  ]
-  return {
-    tag_name: tag,
-    draft: false,
-    prerelease: false,
-    assets: names.map((name) => ({ name, browser_download_url: `${base}/${name}` })),
-  }
-}
-
 test('install mode follows the running signature, not the version', () => {
   assert.equal(selectInstallMode(signedRuntime()), 'inplace')
   assert.equal(selectInstallMode(signedRuntime({ packaged: false })), 'dmg')
@@ -142,25 +180,6 @@ test('install mode follows the running signature, not the version', () => {
   assert.equal(selectInstallMode(signedRuntime({ readOnly: true })), 'dmg')
   assert.equal(selectInstallMode(signedRuntime({ bundleWritable: false })), 'dmg')
   assert.equal(selectInstallMode(undefined), 'dmg')
-})
-
-test('asset selection is an exact arm64 archive name', () => {
-  const version = '0.3.9'
-  const dmg = macArm64ArchiveName(version, 'dmg')
-  const assets = [
-    { name: `${dmg}.blockmap` },
-    { name: 'Font-Buttler-0.3.90-arm64.dmg' },
-    { name: 'Font-Buttler-0.3.9-x64.dmg' },
-    { name: 'font-buttler-0.3.9-arm64.dmg' },
-    { name: dmg, url: 'https://github.com/displaay/font-butler/releases/download/v0.3.9/Font-Buttler-0.3.9-arm64.dmg' },
-    { name: macArm64ArchiveName(version, 'zip') },
-    { name: 'latest-mac.yml' },
-  ]
-  const selected = selectExactArm64Assets(assets, version)
-  assert.equal(selected.dmg?.name, 'Font-Buttler-0.3.9-arm64.dmg')
-  assert.equal(selected.zip?.name, 'Font-Buttler-0.3.9-arm64.zip')
-  assert.equal(selected.feed?.name, 'latest-mac.yml')
-  assert.equal(selectExactArm64Assets([{ name: 'Font-Buttler-0.3.9-arm64.dmg.txt' }], version).dmg, null)
 })
 
 test('redirect policy allowlists GitHub release-asset hosts and checks every hop', () => {
@@ -200,14 +219,14 @@ test('a checksum mismatch deletes the download and does not open or install it',
   const version = '0.4.0'
   const bytes = Buffer.from('not-the-real-bytes')
   const published = Buffer.from('the-real-dmg-bytes')
-  const doc = yml(version, [
+  const manifest = feedJsonText(version, [
     { name: macArm64ArchiveName(version, 'dmg'), sha512: sha512(published), size: published.length },
     { name: macArm64ArchiveName(version, 'zip'), sha512: sha512(published), size: published.length },
   ])
   const opened = []
   const swaps = []
   const dir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-mismatch-'))
-  const installer = createAppUpdateInstaller({
+  const installer = createArm64Installer({
     currentVersion: '0.0.0',
     env: { GITHUB_TOKEN: 'should-not-be-sent', FONT_BUTLER_GITHUB_TOKEN: 'also-not-sent' },
     probeRuntime: () => signedRuntime(),
@@ -222,8 +241,7 @@ test('a checksum mismatch deletes the download and does not open or install it',
     },
     fetch: async (_url, init) => {
       assert.equal(init?.headers?.Authorization, undefined)
-      if (_url === GITHUB_LATEST_API) return httpResponse({ body: JSON.stringify(releaseJson(version)) })
-      if (String(_url).endsWith('latest-mac.yml')) return httpResponse({ body: doc })
+      if (_url === APP_UPDATE_FEED_URL) return httpResponse({ body: manifest })
       return httpResponse({ body: bytes, contentLength: bytes.length })
     },
   })
@@ -272,15 +290,14 @@ test('an early write-stream error stays an installer error and removes the temp 
   }
   process.on('uncaughtException', onException)
   process.on('unhandledRejection', onRejection)
-  const installer = createAppUpdateInstaller({
+  const installer = createArm64Installer({
     currentVersion: '0.0.0',
     env: {},
     probeRuntime: () => signedRuntime(),
     makeTempDir: () => dir,
     removeTemp: (target) => rmSync(target, { recursive: true, force: true }),
     fetch: async (url) => {
-      if (url === GITHUB_LATEST_API) return httpResponse({ body: JSON.stringify(releaseJson(version)) })
-      if (String(url).endsWith('latest-mac.yml')) return httpResponse({ body: doc })
+      if (url === APP_UPDATE_FEED_URL) return httpResponse({ body: feedJsonFromYml(doc) })
       return httpResponse({ body: bytes, contentLength: bytes.length })
     },
   })
@@ -288,7 +305,7 @@ test('an early write-stream error stays an installer error and removes the temp 
     const result = await installer.start()
     await new Promise((resolve) => setImmediate(resolve))
     assert.equal(result.ok, false)
-    assert.equal(result.error, 'ENOSPC: no space left on device, write')
+    assert.equal(result.error, 'There is not enough free disk space to install the update.')
     assert.equal(installer.status().phase, 'error')
     assert.equal(existsSync(dest), false)
     assert.equal(existsSync(dir), false)
@@ -334,15 +351,14 @@ test('a mid-download write error with no drain pending returns an installer erro
   }
   process.on('uncaughtException', onException)
   process.on('unhandledRejection', onRejection)
-  const installer = createAppUpdateInstaller({
+  const installer = createArm64Installer({
     currentVersion: '0.0.0',
     env: {},
     probeRuntime: () => signedRuntime(),
     makeTempDir: () => dir,
     removeTemp: (target) => rmSync(target, { recursive: true, force: true }),
     fetch: async (url) => {
-      if (url === GITHUB_LATEST_API) return httpResponse({ body: JSON.stringify(releaseJson(version)) })
-      if (String(url).endsWith('latest-mac.yml')) return httpResponse({ body: doc })
+      if (url === APP_UPDATE_FEED_URL) return httpResponse({ body: feedJsonFromYml(doc) })
       return httpResponse({ body: bytes, contentLength: bytes.length })
     },
   })
@@ -350,7 +366,7 @@ test('a mid-download write error with no drain pending returns an installer erro
     const result = await installer.start()
     await new Promise((resolve) => setImmediate(resolve))
     assert.equal(result.ok, false)
-    assert.equal(result.error, 'EACCES: permission denied, write')
+    assert.equal(result.error, 'Cuttler does not have permission to write the update files.')
     assert.equal(result.ignored, undefined)
     assert.equal(installer.status().phase, 'error')
     const second = await installer.start()
@@ -401,7 +417,7 @@ test('a write error during a pending drain wait rejects and the next start downl
   }
   process.on('uncaughtException', onException)
   process.on('unhandledRejection', onRejection)
-  const installer = createAppUpdateInstaller({
+  const installer = createArm64Installer({
     currentVersion: '0.0.0',
     env: {},
     probeRuntime: () => signedRuntime(),
@@ -411,8 +427,7 @@ test('a write error during a pending drain wait rejects and the next start downl
       rmSync(target, { recursive: true, force: true })
     },
     fetch: async (url) => {
-      if (url === GITHUB_LATEST_API) return httpResponse({ body: JSON.stringify(releaseJson(version)) })
-      if (String(url).endsWith('latest-mac.yml')) return httpResponse({ body: doc })
+      if (url === APP_UPDATE_FEED_URL) return httpResponse({ body: feedJsonFromYml(doc) })
       zipFetches += 1
       const stream = Readable.from([bytes])
       const originalDestroy = stream.destroy
@@ -440,10 +455,10 @@ test('a write error during a pending drain wait rejects and the next start downl
     ])
     await new Promise((resolve) => setImmediate(resolve))
     assert.equal(result.ok, false)
-    assert.equal(result.error, 'ENOSPC: no space left on device, write')
+    assert.equal(result.error, 'There is not enough free disk space to install the update.')
     assert.equal(result.ignored, undefined)
     assert.equal(installer.status().phase, 'error')
-    assert.equal(installer.status().error, 'ENOSPC: no space left on device, write')
+    assert.equal(installer.status().error, 'There is not enough free disk space to install the update.')
     assert.equal(existsSync(dir), false)
     assert.equal(partialStillThere[0], false)
     assert.equal(zipFetches, 1)
@@ -509,15 +524,14 @@ test('a stream that errors after a successful write rejects before the next writ
   }
   process.on('uncaughtException', onException)
   process.on('unhandledRejection', onRejection)
-  const installer = createAppUpdateInstaller({
+  const installer = createArm64Installer({
     currentVersion: '0.0.0',
     env: {},
     probeRuntime: () => signedRuntime(),
     makeTempDir: () => dir,
     removeTemp: (target) => rmSync(target, { recursive: true, force: true }),
     fetch: async (url) => {
-      if (url === GITHUB_LATEST_API) return httpResponse({ body: JSON.stringify(releaseJson(version)) })
-      if (String(url).endsWith('latest-mac.yml')) return httpResponse({ body: doc })
+      if (url === APP_UPDATE_FEED_URL) return httpResponse({ body: feedJsonFromYml(doc) })
       const stream = new Readable({
         read() {
           if (this.started) return
@@ -544,7 +558,7 @@ test('a stream that errors after a successful write rejects before the next writ
     ])
     await new Promise((resolve) => setImmediate(resolve))
     assert.equal(result.ok, false)
-    assert.equal(result.error, 'ENOSPC: no space left on device, write')
+    assert.equal(result.error, 'There is not enough free disk space to install the update.')
     assert.equal(writes, 1)
     assert.equal(installer.status().phase, 'error')
     assert.equal(existsSync(dir), false)
@@ -566,7 +580,7 @@ test('an evil redirect is refused before the body is saved', async () => {
   ])
   const seen = []
   const dir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-redirect-'))
-  const installer = createAppUpdateInstaller({
+  const installer = createArm64Installer({
     currentVersion: '0.0.0',
     env: {},
     probeRuntime: () => signedRuntime({ packaged: false }),
@@ -575,8 +589,7 @@ test('an evil redirect is refused before the body is saved', async () => {
     openPath: async () => '',
     fetch: async (url) => {
       seen.push(url)
-      if (url === GITHUB_LATEST_API) return httpResponse({ body: JSON.stringify(releaseJson(version)) })
-      if (String(url).endsWith('latest-mac.yml')) return httpResponse({ body: doc })
+      if (url === APP_UPDATE_FEED_URL) return httpResponse({ body: feedJsonFromYml(doc) })
       if (String(url).startsWith('https://github.com/')) {
         return httpResponse({ status: 302, location: 'https://evil.example/stolen.dmg' })
       }
@@ -602,7 +615,7 @@ test('a real release-asset redirect hop is followed only after the host is allow
   const seen = []
   let opened = ''
   const dir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-cdn-'))
-  const installer = createAppUpdateInstaller({
+  const installer = createArm64Installer({
     currentVersion: '0.0.0',
     env: {},
     probeRuntime: () => signedRuntime({ packaged: false, developerId: false, teamId: null }),
@@ -614,8 +627,7 @@ test('a real release-asset redirect hop is followed only after the host is allow
     },
     fetch: async (url) => {
       seen.push(url)
-      if (url === GITHUB_LATEST_API) return httpResponse({ body: JSON.stringify(releaseJson(version)) })
-      if (String(url).endsWith('latest-mac.yml')) return httpResponse({ body: doc })
+      if (url === APP_UPDATE_FEED_URL) return httpResponse({ body: feedJsonFromYml(doc) })
       if (String(url).startsWith('https://github.com/')) {
         return httpResponse({ status: 302, location: cdn })
       }
@@ -642,7 +654,7 @@ test('a second click is ignored while a download is in progress', async () => {
   ])
   let releaseDownload
   let assetFetches = 0
-  const installer = createAppUpdateInstaller({
+  const installer = createArm64Installer({
     currentVersion: '0.0.0',
     env: {},
     probeRuntime: () => signedRuntime({ packaged: false }),
@@ -650,8 +662,7 @@ test('a second click is ignored while a download is in progress', async () => {
     removeTemp: (target) => rmSync(target, { recursive: true, force: true }),
     openPath: async () => '',
     fetch: async (url) => {
-      if (url === GITHUB_LATEST_API) return httpResponse({ body: JSON.stringify(releaseJson(version)) })
-      if (String(url).endsWith('latest-mac.yml')) return httpResponse({ body: doc })
+      if (url === APP_UPDATE_FEED_URL) return httpResponse({ body: feedJsonFromYml(doc) })
       assetFetches += 1
       await new Promise((resolve) => {
         releaseDownload = resolve
@@ -687,7 +698,7 @@ test('a second start while the disk image is opening returns that phase', async 
   })
   const dir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-opening-'))
   const record = path.join(dir, 'opened.json')
-  const installer = createAppUpdateInstaller({
+  const installer = createArm64Installer({
     currentVersion: '0.0.0',
     env: {},
     probeRuntime: () => signedRuntime({ packaged: false }),
@@ -700,8 +711,7 @@ test('a second start while the disk image is opening returns that phase', async 
         markOpenCalled()
       }),
     fetch: async (url) => {
-      if (url === GITHUB_LATEST_API) return httpResponse({ body: JSON.stringify(releaseJson(version)) })
-      if (String(url).endsWith('latest-mac.yml')) return httpResponse({ body: doc })
+      if (url === APP_UPDATE_FEED_URL) return httpResponse({ body: feedJsonFromYml(doc) })
       return httpResponse({ body: published, contentLength: published.length })
     },
   })
@@ -729,11 +739,6 @@ test('a signed packaged app installs the zip in place and an ad-hoc app opens th
     { name: macArm64ArchiveName(version, 'dmg'), sha512: sha512(dmgBytes), size: dmgBytes.length },
     { name: macArm64ArchiveName(version, 'zip'), sha512: sha512(zipBytes), size: zipBytes.length },
   ])
-  const release = releaseJson(version, [
-    'Font-Buttler-0.4.4-arm64.dmg.blockmap',
-    'Font-Buttler-0.4.40-arm64.dmg',
-    'Font-Buttler-0.4.4-x64.dmg',
-  ])
 
   async function run(runtime) {
     const swaps = []
@@ -741,7 +746,7 @@ test('a signed packaged app installs the zip in place and an ad-hoc app opens th
     const downloaded = []
     let verified = 0
     const dir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-mode-'))
-    const installer = createAppUpdateInstaller({
+    const installer = createArm64Installer({
     currentVersion: '0.0.0',
       env: { GITHUB_TOKEN: 'nope' },
       probeRuntime: () => runtime,
@@ -766,8 +771,7 @@ test('a signed packaged app installs the zip in place and an ad-hoc app opens th
       fetch: async (url, init) => {
         assert.equal(init?.headers?.Authorization, undefined)
         downloaded.push(url)
-        if (url === GITHUB_LATEST_API) return httpResponse({ body: JSON.stringify(release) })
-        if (String(url).endsWith('latest-mac.yml')) return httpResponse({ body: doc })
+        if (url === APP_UPDATE_FEED_URL) return httpResponse({ body: feedJsonFromYml(doc) })
         const name = String(url).split('/').at(-1)
         const body = name?.endsWith('.zip') ? zipBytes : dmgBytes
         return httpResponse({ body, contentLength: body.length })
@@ -828,7 +832,7 @@ test('a swap script is created only inside the update temp dir and an existing p
     plant(dir)
     let quit = false
     let planted = null
-    const installer = createAppUpdateInstaller({
+    const installer = createArm64Installer({
       currentVersion: '0.0.0',
       env: {},
       probeRuntime: () => signedRuntime({ appPath: current }),
@@ -851,8 +855,7 @@ test('a swap script is created only inside the update temp dir and an existing p
       },
       pid: 4242,
       fetch: async (url) => {
-        if (url === GITHUB_LATEST_API) return httpResponse({ body: JSON.stringify(releaseJson(version)) })
-        if (String(url).endsWith('latest-mac.yml')) return httpResponse({ body: doc })
+        if (url === APP_UPDATE_FEED_URL) return httpResponse({ body: feedJsonFromYml(doc) })
         return httpResponse({ body: zipBytes, contentLength: zipBytes.length })
       },
     })
@@ -905,7 +908,7 @@ test('a failed signature check does not swap the running app', async () => {
   ])
   const swaps = []
   const dir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-sig-'))
-  const installer = createAppUpdateInstaller({
+  const installer = createArm64Installer({
     currentVersion: '0.0.0',
     env: {},
     probeRuntime: () => signedRuntime(),
@@ -921,8 +924,7 @@ test('a failed signature check does not swap the running app', async () => {
       throw new Error('quit should not run')
     },
     fetch: async (url) => {
-      if (url === GITHUB_LATEST_API) return httpResponse({ body: JSON.stringify(releaseJson(version)) })
-      if (String(url).endsWith('latest-mac.yml')) return httpResponse({ body: doc })
+      if (url === APP_UPDATE_FEED_URL) return httpResponse({ body: feedJsonFromYml(doc) })
       return httpResponse({ body: zipBytes, contentLength: zipBytes.length })
     },
   })
@@ -949,7 +951,7 @@ test('a signed zip whose bundle version is not the feed version is not installed
   const current = path.join(root, 'running.app')
   mkdirSync(dir)
   mkdirSync(current)
-  const installer = createAppUpdateInstaller({
+  const installer = createArm64Installer({
     currentVersion: '0.4.0',
     env: {},
     probeRuntime: () => signedRuntime({ appPath: current }),
@@ -965,8 +967,7 @@ test('a signed zip whose bundle version is not the feed version is not installed
     },
     onProgress: (payload) => phases.push(payload.phase),
     fetch: async (url) => {
-      if (url === GITHUB_LATEST_API) return httpResponse({ body: JSON.stringify(releaseJson(version)) })
-      if (String(url).endsWith('latest-mac.yml')) return httpResponse({ body: doc })
+      if (url === APP_UPDATE_FEED_URL) return httpResponse({ body: feedJsonFromYml(doc) })
       return httpResponse({ body: zipBytes, contentLength: zipBytes.length })
     },
   })
@@ -985,7 +986,7 @@ test('a signed zip whose bundle version is not the feed version is not installed
 test('a temp directory failure leaves the installer idle so the next start is not ignored', async () => {
   let created = 0
   const removed = []
-  const installer = createAppUpdateInstaller({
+  const installer = createArm64Installer({
     currentVersion: '0.0.0',
     probeRuntime: () => signedRuntime(),
     makeTempDir: () => {
@@ -1286,7 +1287,7 @@ test('an equal or older release is not downloaded', async () => {
   for (const currentVersion of [version, '0.4.9']) {
     const fetched = []
     const dir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-older-'))
-    const installer = createAppUpdateInstaller({
+    const installer = createArm64Installer({
       currentVersion,
       env: {},
       probeRuntime: () => signedRuntime({ packaged: false }),
@@ -1297,8 +1298,7 @@ test('an equal or older release is not downloaded', async () => {
       },
       fetch: async (url) => {
         fetched.push(String(url))
-        if (url === GITHUB_LATEST_API) return httpResponse({ body: JSON.stringify(releaseJson(version)) })
-        if (String(url).endsWith('latest-mac.yml')) return httpResponse({ body: doc })
+        if (url === APP_UPDATE_FEED_URL) return httpResponse({ body: feedJsonFromYml(doc) })
         return httpResponse({ body: bytes, contentLength: bytes.length })
       },
     })
@@ -1324,7 +1324,7 @@ test('download progress is reported only when the whole-number percent changes',
   ])
   const progress = []
   const dir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-percent-'))
-  const installer = createAppUpdateInstaller({
+  const installer = createArm64Installer({
     currentVersion: '0.0.0',
     env: {},
     probeRuntime: () => signedRuntime({ packaged: false }),
@@ -1333,8 +1333,7 @@ test('download progress is reported only when the whole-number percent changes',
     isDmgMounted: async () => false,
     openPath: async () => '',
     fetch: async (url) => {
-      if (url === GITHUB_LATEST_API) return httpResponse({ body: JSON.stringify(releaseJson(version)) })
-      if (String(url).endsWith('latest-mac.yml')) return httpResponse({ body: doc })
+      if (url === APP_UPDATE_FEED_URL) return httpResponse({ body: feedJsonFromYml(doc) })
       const chunks = [bytes.subarray(0, 1), bytes.subarray(1, 2), bytes.subarray(2, 12), bytes.subarray(12)]
       return {
         status: 200,
@@ -1366,7 +1365,7 @@ test('opening a DMG does not delete it', async () => {
   const record = path.join(recordDir, 'opened-dmgs.json')
   let opened = ''
   try {
-    const result = await createAppUpdateInstaller({
+    const result = await createArm64Installer({
       currentVersion: '0.0.0',
       env: {},
       probeRuntime: () => signedRuntime({ packaged: false }),
@@ -1380,8 +1379,7 @@ test('opening a DMG does not delete it', async () => {
         return ''
       },
       fetch: async (url) => {
-        if (url === GITHUB_LATEST_API) return httpResponse({ body: JSON.stringify(releaseJson(version)) })
-        if (String(url).endsWith('latest-mac.yml')) return httpResponse({ body: doc })
+        if (url === APP_UPDATE_FEED_URL) return httpResponse({ body: feedJsonFromYml(doc) })
         return httpResponse({ body: bytes, contentLength: bytes.length })
       },
     }).start()
@@ -1659,7 +1657,7 @@ test('release builds ignore FONT_BUTLER_UPDATE_FEED_URL and other builds can use
   const seen = []
   let opened = ''
   const dir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-feed-'))
-  const local = createAppUpdateInstaller({
+  const local = createArm64Installer({
     currentVersion: '0.0.0',
     env: { [APP_UPDATE_FEED_ENV]: feed, GITHUB_TOKEN: 'nope' },
     probeRuntime: () => signedRuntime({ packaged: false, developerId: false, teamId: null }),
@@ -1672,6 +1670,7 @@ test('release builds ignore FONT_BUTLER_UPDATE_FEED_URL and other builds can use
     fetch: async (url, init) => {
       seen.push(url)
       assert.equal(init?.headers?.Authorization, undefined)
+      if (url === `${feed}latest-mac.json`) return httpResponse({ status: 404 })
       if (url === `${feed}latest-mac.yml`) return httpResponse({ body: doc })
       if (url === `${feed}${macArm64ArchiveName(version, 'dmg')}`) {
         return httpResponse({ body: dmg, contentLength: dmg.length })
@@ -1681,7 +1680,7 @@ test('release builds ignore FONT_BUTLER_UPDATE_FEED_URL and other builds can use
   })
   const localResult = await local.start()
   assert.equal(localResult.mode, 'dmg')
-  assert.equal(seen.includes(GITHUB_LATEST_API), false)
+  assert.equal(seen.some((u) => u.includes('api.github.com')), false)
   assert.match(opened, /Font-Buttler-0\.4\.6-arm64\.dmg$/)
   rmSync(path.dirname(opened), { recursive: true, force: true })
 
@@ -1692,7 +1691,7 @@ test('release builds ignore FONT_BUTLER_UPDATE_FEED_URL and other builds can use
     { name: macArm64ArchiveName(version, 'zip'), sha512: sha512(published), size: published.length },
   ])
   const releaseDir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-release-feed-'))
-  const releaseInstaller = createAppUpdateInstaller({
+  const releaseInstaller = createArm64Installer({
     currentVersion: '0.0.0',
     env: { [APP_UPDATE_FEED_ENV]: feed },
     probeRuntime: () => signedRuntime(),
@@ -1709,14 +1708,14 @@ test('release builds ignore FONT_BUTLER_UPDATE_FEED_URL and other builds can use
     fetch: async (url) => {
       releaseSeen.push(url)
       if (String(url).includes('127.0.0.1')) throw new Error('release build used the local feed')
-      if (url === GITHUB_LATEST_API) return httpResponse({ body: JSON.stringify(releaseJson(version)) })
-      if (String(url).endsWith('latest-mac.yml')) return httpResponse({ body: githubDoc })
+      if (url === APP_UPDATE_FEED_URL) return httpResponse({ body: feedJsonFromYml(githubDoc) })
       return httpResponse({ body: published, contentLength: published.length })
     },
   })
   const releaseResult = await releaseInstaller.start()
   assert.equal(releaseResult.mode, 'inplace')
-  assert.equal(releaseSeen[0], GITHUB_LATEST_API)
+  assert.equal(releaseSeen[0], APP_UPDATE_FEED_URL)
+  assert.equal(releaseSeen.some((u) => u.includes('api.github.com')), false)
   rmSync(releaseDir, { recursive: true, force: true })
 })
 
@@ -1753,7 +1752,7 @@ test('a file feed is confined to its directory', async () => {
   const feed = pathToFileURL(root).href
   let opened = ''
   const dir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-file-install-'))
-  const installer = createAppUpdateInstaller({
+  const installer = createArm64Installer({
     currentVersion: '0.0.0',
     env: { [APP_UPDATE_FEED_ENV]: feed },
     probeRuntime: () => ({ packaged: false, developerId: false, teamId: null, bundleWritable: false }),
@@ -1893,14 +1892,10 @@ test('a marked Developer ID build installs from the loopback feed instead of Git
   const version = '0.9.0'
   const feed = 'http://127.0.0.1:8765/'
   const zipBytes = Buffer.from('marked-zip')
-  const doc = yml(version, [
-    { name: macArm64ArchiveName(version, 'dmg'), sha512: sha512(zipBytes), size: zipBytes.length },
-    { name: macArm64ArchiveName(version, 'zip'), sha512: sha512(zipBytes), size: zipBytes.length },
-  ])
   const seen = []
   const swaps = []
   const dir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-marked-'))
-  const installer = createAppUpdateInstaller({
+  const installer = createArm64Installer({
     currentVersion: '0.3.9',
     env: { [APP_UPDATE_FEED_ENV]: feed, GITHUB_TOKEN: 'nope' },
     probeRuntime: () => signedRuntime({ testFeedBuild: true }),
@@ -1920,7 +1915,23 @@ test('a marked Developer ID build installs from the loopback feed instead of Git
     pid: 9,
     fetch: async (url) => {
       seen.push(url)
-      if (url === `${feed}latest-mac.yml`) return httpResponse({ body: doc })
+      if (url === `${feed}latest-mac.json`) {
+        return httpResponse({
+          body: JSON.stringify({
+            version,
+            files: {
+              arm64: {
+                zip: {
+                  name: macArm64ArchiveName(version, 'zip'),
+                  url: macArm64ArchiveName(version, 'zip'),
+                  sha512: sha512(zipBytes),
+                  size: zipBytes.length,
+                },
+              },
+            },
+          }),
+        })
+      }
       if (url === `${feed}${macArm64ArchiveName(version, 'zip')}`) {
         return httpResponse({ body: zipBytes, contentLength: zipBytes.length })
       }
@@ -1931,7 +1942,7 @@ test('a marked Developer ID build installs from the loopback feed instead of Git
   assert.equal(result.ok, true)
   assert.equal(result.mode, 'inplace')
   assert.equal(swaps.length, 1)
-  assert.equal(seen.includes(GITHUB_LATEST_API), false)
+  assert.equal(seen.some((u) => u.includes('api.github.com')), false)
   rmSync(dir, { recursive: true, force: true })
 })
 
@@ -1952,7 +1963,7 @@ test('a marked build refuses an unmarked download and an unmarked build still sw
       logs.push(args.map((part) => String(part?.message ?? part)).join(' '))
     }
     const dir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-marker-swap-'))
-    const installer = createAppUpdateInstaller({
+    const installer = createArm64Installer({
       currentVersion: '0.3.9',
       env: localFeed ? { [APP_UPDATE_FEED_ENV]: feed } : {},
       probeRuntime: () => runtime,
@@ -1970,7 +1981,8 @@ test('a marked build refuses an unmarked download and an unmarked build still sw
       pid: 11,
       onProgress: (payload) => phases.push(payload.phase),
       fetch: async (url) => {
-        if (url === GITHUB_LATEST_API) return httpResponse({ body: JSON.stringify(releaseJson(version)) })
+        if (url === APP_UPDATE_FEED_URL) return httpResponse({ body: feedJsonFromYml(doc) })
+        if (String(url).endsWith('latest-mac.json')) return httpResponse({ status: 404 })
         if (String(url).endsWith('latest-mac.yml')) return httpResponse({ body: doc })
         if (String(url).endsWith(macArm64ArchiveName(version, 'zip'))) {
           return httpResponse({ body: zipBytes, contentLength: zipBytes.length })
@@ -2026,7 +2038,7 @@ test('an unmarked build refuses a marked download before the swap', async () => 
     logs.push(args.map((part) => String(part?.message ?? part)).join(' '))
   }
   const dir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-marked-zip-'))
-  const installer = createAppUpdateInstaller({
+  const installer = createArm64Installer({
     currentVersion: '0.3.9',
     env: {},
     probeRuntime: () => signedRuntime(),
@@ -2048,8 +2060,7 @@ test('an unmarked build refuses a marked download before the swap', async () => 
     pid: 12,
     onProgress: (payload) => phases.push(payload.phase),
     fetch: async (url) => {
-      if (url === GITHUB_LATEST_API) return httpResponse({ body: JSON.stringify(releaseJson(version)) })
-      if (String(url).endsWith('latest-mac.yml')) return httpResponse({ body: doc })
+      if (url === APP_UPDATE_FEED_URL) return httpResponse({ body: feedJsonFromYml(doc) })
       if (String(url).endsWith(macArm64ArchiveName(version, 'zip'))) {
         return httpResponse({ body: zipBytes, contentLength: zipBytes.length })
       }
@@ -2093,7 +2104,7 @@ test('a throwing temp cleanup still returns the marker refusal', async () => {
   console.error = (...args) => {
     logs.push(args.map((part) => String(part?.message ?? part)).join(' '))
   }
-  const installer = createAppUpdateInstaller({
+  const installer = createArm64Installer({
     currentVersion: '0.3.9',
     env: {},
     probeRuntime: () => signedRuntime(),
@@ -2113,8 +2124,7 @@ test('a throwing temp cleanup still returns the marker refusal', async () => {
     },
     pid: 13,
     fetch: async (url) => {
-      if (url === GITHUB_LATEST_API) return httpResponse({ body: JSON.stringify(releaseJson(version)) })
-      if (String(url).endsWith('latest-mac.yml')) return httpResponse({ body: doc })
+      if (url === APP_UPDATE_FEED_URL) return httpResponse({ body: feedJsonFromYml(doc) })
       if (String(url).endsWith(macArm64ArchiveName(version, 'zip'))) {
         return httpResponse({ body: zipBytes, contentLength: zipBytes.length })
       }
@@ -2159,7 +2169,7 @@ async function assertUnreadableMarkerRefused(runtime, localFeed) {
   console.error = (...args) => {
     logs.push(args.map((part) => String(part?.message ?? part)).join(' '))
   }
-  const installer = createAppUpdateInstaller({
+  const installer = createArm64Installer({
     currentVersion: '0.3.9',
     env: localFeed ? { [APP_UPDATE_FEED_ENV]: 'http://127.0.0.1:8765/' } : {},
     probeRuntime: () => runtime,
@@ -2179,8 +2189,10 @@ async function assertUnreadableMarkerRefused(runtime, localFeed) {
     pid: 13,
     onProgress: (payload) => phases.push(payload.phase),
     fetch: async (url) => {
-      if (url === GITHUB_LATEST_API) return httpResponse({ body: JSON.stringify(releaseJson(version)) })
-      if (String(url).endsWith('latest-mac.yml')) return httpResponse({ body: doc })
+      if (url === APP_UPDATE_FEED_URL) return httpResponse({ body: feedJsonFromYml(doc) })
+      if (String(url).endsWith('latest-mac.json')) {
+        return httpResponse({ body: feedJsonFromYml(doc, 'http://127.0.0.1:8765/') })
+      }
       if (String(url).endsWith(macArm64ArchiveName(version, 'zip'))) {
         return httpResponse({ body: zipBytes, contentLength: zipBytes.length })
       }
@@ -2223,7 +2235,7 @@ test('a failed record of an opened DMG keeps the file and stays off the error ph
   }
   let opened = ''
   try {
-    const installer = createAppUpdateInstaller({
+    const installer = createArm64Installer({
       currentVersion: '0.0.0',
       env: {},
       probeRuntime: () => signedRuntime({ packaged: false }),
@@ -2240,8 +2252,7 @@ test('a failed record of an opened DMG keeps the file and stays off the error ph
       },
       onProgress: (payload) => phases.push(payload.phase),
       fetch: async (url) => {
-        if (url === GITHUB_LATEST_API) return httpResponse({ body: JSON.stringify(releaseJson(version)) })
-        if (String(url).endsWith('latest-mac.yml')) return httpResponse({ body: doc })
+        if (url === APP_UPDATE_FEED_URL) return httpResponse({ body: feedJsonFromYml(doc) })
         return httpResponse({ body: bytes, contentLength: bytes.length })
       },
     })
@@ -2299,3 +2310,715 @@ test('cleanup of a still-mounted DMG logs a failed record write and startup guar
     rmSync(recordDir, { recursive: true, force: true })
   }
 })
+
+test('parseAppUpdateFeedJson and selectInstallEntryFromFeed validate arches, URLs, and DMG fallback', () => {
+  const manifest = JSON.stringify({
+    version: '0.4.5',
+    releaseName: 'Cuttler 0.4.5',
+    releaseNotes: 'Notes',
+    htmlUrl: 'https://displaay.net/cuttler/release-0.4.5',
+    releaseDate: '2026-12-01T00:00:00Z',
+    files: {
+      arm64: {
+        zip: { name: 'Font-Buttler-0.4.5-arm64.zip', url: 'Font-Buttler-0.4.5-arm64.zip', sha512: sha512(Buffer.from('z')), size: 10 },
+        dmg: { name: 'Font-Buttler-0.4.5-arm64.dmg', url: 'Font-Buttler-0.4.5-arm64.dmg', sha512: sha512(Buffer.from('d')), size: 20 },
+      },
+      x64: {
+        dmg: { name: 'Font-Buttler-0.4.5-x64.dmg', url: 'https://displaay.net/cuttler/Font-Buttler-0.4.5-x64.dmg', sha512: sha512(Buffer.from('x')), size: 30 },
+      },
+      bad: {
+        dmg: { name: 'evil.dmg', url: 'https://evil.example/evil.dmg', sha512: sha512(Buffer.from('e')), size: 40 },
+      },
+    },
+  })
+  const parsed = parseAppUpdateFeedJson(manifest, {
+    feedUrl: 'https://displaay.net/cuttler/latest-mac.json',
+    arch: 'arm64',
+  })
+  assert.equal(parsed.version, '0.4.5')
+  assert.equal(parsed.htmlUrl, 'https://displaay.net/cuttler/release-0.4.5')
+  assert.equal(parsed.preferredAsset?.url, 'https://displaay.net/cuttler/Font-Buttler-0.4.5-arm64.dmg')
+  assert.equal(parsed.byArch.bad, undefined)
+  assert.equal(selectInstallEntryFromFeed(parsed, { mode: 'inplace', arch: 'arm64' }).entry.name, 'Font-Buttler-0.4.5-arm64.zip')
+  // When an arch only ships a DMG, inplace gracefully falls back to opening the DMG.
+  const x64Selected = selectInstallEntryFromFeed(parsed, { mode: 'inplace', arch: 'x64' })
+  assert.equal(x64Selected.mode, 'dmg')
+  assert.equal(x64Selected.entry.name, 'Font-Buttler-0.4.5-x64.dmg')
+})
+
+test('installer reports blocked CDN redirect host and emits structured diagnostic logs', async () => {
+  const version = '0.4.9'
+  const zipBytes = Buffer.from('zip-never-arrives')
+  const manifest = feedJsonText(version, [
+    { name: macArm64ArchiveName(version, 'dmg'), sha512: sha512(zipBytes), size: zipBytes.length },
+    { name: macArm64ArchiveName(version, 'zip'), sha512: sha512(zipBytes), size: zipBytes.length },
+  ])
+  const cdnUrl = 'https://release-assets.githubusercontent.com/github-production-release-asset/1/zip'
+  const logs = []
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-firewall-'))
+  const installer = createArm64Installer({
+    currentVersion: '0.4.3',
+    env: {},
+    probeRuntime: () => signedRuntime(),
+    makeTempDir: () => dir,
+    removeTemp: (target) => rmSync(target, { recursive: true, force: true }),
+    onLog: (level, message) => logs.push({ level, message }),
+    fetch: async (url) => {
+      if (url === APP_UPDATE_FEED_URL) return httpResponse({ body: manifest })
+      if (String(url).startsWith('https://github.com/')) {
+        return httpResponse({ status: 302, location: cdnUrl })
+      }
+      const err = new Error('connect ECONNREFUSED')
+      err.code = 'ECONNREFUSED'
+      err.errno = -61
+      throw err
+    },
+  })
+  try {
+    const result = await installer.start()
+    assert.equal(result.ok, false)
+    assert.equal(
+      result.error,
+      'Could not reach the update server (release-assets.githubusercontent.com), possibly blocked by a firewall (ECONNREFUSED).',
+    )
+    assert.equal(logs.length, 1)
+    assert.equal(logs[0].level, 'error')
+    assert.match(logs[0].message, /step=download/)
+    assert.match(logs[0].message, /code=ECONNREFUSED/)
+    assert.match(logs[0].message, /host=release-assets\.githubusercontent\.com/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('createMainAppUpdateChecker reads latest-mac.json without calling api.github.com', async () => {
+  const version = '0.4.5'
+  const bytes = Buffer.from('checker-zip')
+  const manifest = feedJsonText(version, [
+    { name: macArm64ArchiveName(version, 'dmg'), sha512: sha512(bytes), size: bytes.length },
+    { name: macArm64ArchiveName(version, 'zip'), sha512: sha512(bytes), size: bytes.length },
+  ], { releaseNotes: 'Main process feed notes' })
+  const seen = []
+  const checker = createMainAppUpdateChecker({
+    currentVersion: '0.4.3',
+    probeRuntime: () => signedRuntime(),
+    env: {},
+    arch: 'arm64',
+    fetch: async (url) => {
+      seen.push(url)
+      return httpResponse({ body: manifest })
+    },
+  })
+  const status = await checker.check({ now: 100 })
+  assert.deepEqual(seen, [APP_UPDATE_FEED_URL])
+  assert.equal(status.updateAvailable, true)
+  assert.equal(status.latestVersion, '0.4.5')
+  assert.equal(status.releaseNotes, 'Main process feed notes')
+})
+
+test('createMainAppUpdateChecker and selectInstallEntryFromFeed support explicit x64 feeds', async () => {
+  const version = '0.4.6'
+  const x64Zip = Buffer.from('x64-zip')
+  const x64Dmg = Buffer.from('x64-dmg')
+  const arm64Dmg = Buffer.from('arm64-dmg')
+  const manifest = JSON.stringify({
+    version,
+    releaseDate: '2026-12-04T00:00:00.000Z',
+    releaseNotes: 'x64 test',
+    files: {
+      arm64: {
+        dmg: {
+          url: `https://github.com/displaay/font-butler/releases/download/v${version}/Font-Buttler-${version}-arm64.dmg`,
+          sha512: sha512(arm64Dmg),
+          size: arm64Dmg.length,
+        },
+      },
+      x64: {
+        zip: {
+          url: `https://github.com/displaay/font-butler/releases/download/v${version}/Font-Buttler-${version}-x64.zip`,
+          sha512: sha512(x64Zip),
+          size: x64Zip.length,
+        },
+        dmg: {
+          url: `https://github.com/displaay/font-butler/releases/download/v${version}/Font-Buttler-${version}-x64.dmg`,
+          sha512: sha512(x64Dmg),
+          size: x64Dmg.length,
+        },
+      },
+    },
+  })
+  const checker = createMainAppUpdateChecker({
+    currentVersion: '0.4.3',
+    probeRuntime: () => signedRuntime(),
+    env: {},
+    arch: 'x64',
+    fetch: async () => httpResponse({ body: manifest }),
+  })
+  const status = await checker.check({ now: 200 })
+  assert.equal(status.updateAvailable, true)
+  assert.equal(
+    status.preferredAsset?.url,
+    `https://github.com/displaay/font-butler/releases/download/v${version}/Font-Buttler-${version}-x64.dmg`,
+  )
+  const parsed = parseAppUpdateFeedJson(manifest, { arch: 'x64' })
+  assert.equal(
+    selectInstallEntryFromFeed(parsed, { mode: 'inplace', arch: 'x64' }).entry.name,
+    `Font-Buttler-${version}-x64.zip`,
+  )
+  assert.throws(
+    () => selectInstallEntryFromFeed(parseAppUpdateFeedJson(manifest, { arch: 'arm64' }), { mode: 'inplace', arch: 'ppc64' }),
+    /no ppc64 build/,
+  )
+})
+
+test('local loopback feed resolves relative asset URLs from test-build latest-mac.json and falls back to yml when unmarked json uses github URLs', async () => {
+  const version = '0.9.4'
+  const zipBytes = Buffer.from('local-relative-zip')
+  const dmgBytes = Buffer.from('local-relative-dmg')
+  const zipName = macArm64ArchiveName(version, 'zip')
+  const dmgName = macArm64ArchiveName(version, 'dmg')
+  const ymlDoc = yml(version, [
+    { name: dmgName, sha512: sha512(dmgBytes), size: dmgBytes.length },
+    { name: zipName, sha512: sha512(zipBytes), size: zipBytes.length },
+  ])
+  const relativeManifest = JSON.stringify({
+    version,
+    releaseNotes: 'Relative local test feed',
+    files: {
+      arm64: {
+        zip: { name: zipName, url: zipName, sha512: sha512(zipBytes), size: zipBytes.length },
+        dmg: { name: dmgName, url: dmgName, sha512: sha512(dmgBytes), size: dmgBytes.length },
+      },
+    },
+  })
+  const feedBase = 'http://127.0.0.1:8765/'
+  const checker = createMainAppUpdateChecker({
+    currentVersion: '0.4.3',
+    env: { [APP_UPDATE_FEED_ENV]: feedBase },
+    probeRuntime: () => signedRuntime({ testFeedBuild: true }),
+    arch: 'arm64',
+    fetch: async (url) => {
+      if (url === `${feedBase}latest-mac.json`) return httpResponse({ body: relativeManifest })
+      throw new Error(`unexpected ${url}`)
+    },
+  })
+  const checkResult = await checker.check({ now: 300 })
+  assert.equal(checkResult.updateAvailable, true)
+  assert.equal(checkResult.preferredAsset?.url, `${feedBase}${dmgName}`)
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-local-rel-'))
+  const swaps = []
+  const installer = createArm64Installer({
+    currentVersion: '0.4.3',
+    env: { [APP_UPDATE_FEED_ENV]: feedBase },
+    probeRuntime: () => signedRuntime({ testFeedBuild: true }),
+    makeTempDir: () => dir,
+    removeTemp: (target) => rmSync(target, { recursive: true, force: true }),
+    unzip: async (_zip, dest) => {
+      writeUpdateApp(dest, version)
+      await writeUpdatePackageJson(dest, { name: 'font-butler', version, fontButlerTestFeed: true })
+    },
+    verifyDownloadedApp: async () => ({ ok: true }),
+    spawnSwap: (swap) => swaps.push(swap),
+    quit: () => {},
+    pid: 19,
+    fetch: async (url) => {
+      if (url === `${feedBase}latest-mac.json`) return httpResponse({ body: relativeManifest })
+      if (url === `${feedBase}${zipName}`) {
+        return httpResponse({ body: zipBytes, contentLength: zipBytes.length })
+      }
+      throw new Error(`unexpected ${url}`)
+    },
+  })
+  try {
+    const installResult = await installer.start()
+    assert.equal(installResult.ok, true, installResult.error)
+    assert.equal(installResult.mode, 'inplace')
+    assert.equal(swaps.length, 1)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+
+  // Unmarked release directory served on loopback has GitHub URLs in latest-mac.json -> falls back to latest-mac.yml
+  const githubManifest = feedJsonText(version, [
+    { name: dmgName, sha512: sha512(dmgBytes), size: dmgBytes.length },
+    { name: zipName, sha512: sha512(zipBytes), size: zipBytes.length },
+  ])
+  const ymlFallbackChecker = createMainAppUpdateChecker({
+    currentVersion: '0.4.3',
+    env: { [APP_UPDATE_FEED_ENV]: feedBase },
+    probeRuntime: () => signedRuntime({ testFeedBuild: true }),
+    arch: 'arm64',
+    fetch: async (url) => {
+      if (url === `${feedBase}latest-mac.json`) return httpResponse({ body: githubManifest })
+      if (url === `${feedBase}latest-mac.yml`) return httpResponse({ body: ymlDoc })
+      throw new Error(`unexpected ${url}`)
+    },
+  })
+  const fallbackStatus = await ymlFallbackChecker.check({ now: 400 })
+  assert.equal(fallbackStatus.updateAvailable, true)
+  assert.equal(fallbackStatus.preferredAsset?.url, `${feedBase}${dmgName}`)
+})
+
+test('manifest traversal names, separators, absolute paths, and dest escape are rejected', async () => {
+  const bytes = Buffer.from('traversal-zip')
+  const validSha = sha512(bytes)
+  for (const badName of ['../../x', '/tmp/evil.zip', 'sub/dir/evil.zip', 'sub\\evil.zip', '.', '..']) {
+    assert.equal(safeManifestAssetName(badName), null, `expected ${badName} to fail safeManifestAssetName`)
+    const manifest = JSON.stringify({
+      version: '0.5.0',
+      files: {
+        arm64: {
+          zip: {
+            name: badName,
+            url: 'https://github.com/displaay/font-butler/releases/download/v0.5.0/Font-Buttler-0.5.0-arm64.zip',
+            sha512: validSha,
+            size: bytes.length,
+          },
+        },
+      },
+    })
+    assert.throws(() => parseAppUpdateFeedJson(manifest, { arch: 'arm64' }), /no usable release assets/)
+  }
+
+  const tempDir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-dest-guard-'))
+  const escaped = path.join(tempDir, '..', 'outside.zip')
+  try {
+    await assert.rejects(
+      () =>
+        downloadVerifiedFile({
+          url: 'https://github.com/displaay/font-butler/releases/download/v0.5.0/outside.zip',
+          dest: escaped,
+          tempDir,
+          expectedSha512: validSha,
+          expectedSize: bytes.length,
+          fetch: async () => httpResponse({ body: bytes, contentLength: bytes.length }),
+        }),
+      /escaped the download directory/,
+    )
+    assert.equal(existsSync(escaped), false)
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true })
+  }
+})
+
+test('port bypasses, >5 redirects, and credentialed URLs are blocked', async () => {
+  assert.equal(
+    isAllowedUpdateRequest('https://github.com:8443/displaay/font-butler/releases/latest/download/latest-mac.json', { hop: 0 }),
+    false,
+  )
+  assert.equal(
+    isAllowedUpdateRequest('https://release-assets.githubusercontent.com:8443/a/b.zip', { hop: 1 }),
+    false,
+  )
+  assert.equal(
+    isAllowedUpdateRequest('https://objects.githubusercontent.com:8443/a/b.zip', { hop: 1 }),
+    false,
+  )
+  assert.equal(
+    isAllowedUpdateRequest('https://user:pass@github.com/displaay/font-butler/releases/latest/download/latest-mac.json', { hop: 0 }),
+    false,
+  )
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-redirects-'))
+  let hops = 0
+  const installer = createArm64Installer({
+    currentVersion: '0.4.3',
+    env: {},
+    probeRuntime: () => signedRuntime(),
+    makeTempDir: () => dir,
+    removeTemp: (target) => rmSync(target, { recursive: true, force: true }),
+    fetch: async (url) => {
+      if (url === APP_UPDATE_FEED_URL) {
+        return httpResponse({
+          body: feedJsonText('0.4.9', [
+            { name: macArm64ArchiveName('0.4.9', 'zip'), sha512: sha512(Buffer.from('z')), size: 1 },
+          ]),
+        })
+      }
+      hops += 1
+      return httpResponse({
+        status: 302,
+        location: `https://release-assets.githubusercontent.com/hop/${hops}`,
+      })
+    },
+  })
+  try {
+    const result = await installer.start()
+    assert.equal(result.ok, false)
+    assert.match(result.error, /Too many update redirects/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('feed schema accepts hex sha512, rejects bad sha512/size/empty files, ignores bad releaseDate, and resolves relative URLs against configured feedUrl', () => {
+  const bytes = Buffer.from('hex-sha-zip')
+  const hexSha = createHash('sha512').update(bytes).digest('hex')
+  const base64Sha = normalizeSha512Base64(hexSha)
+  assert.equal(base64Sha, sha512(bytes))
+  assert.equal(normalizeSha512Base64('not-a-sha512'), null)
+
+  const parsedHex = parseAppUpdateFeedJson(
+    JSON.stringify({
+      version: '0.5.0',
+      releaseDate: 'not-a-date',
+      htmlUrl: 'https://evil.example/release',
+      files: {
+        arm64: {
+          zip: {
+            name: 'Font-Buttler-0.5.0-arm64.zip',
+            url: 'Font-Buttler-0.5.0-arm64.zip',
+            sha512: hexSha,
+            size: bytes.length,
+          },
+        },
+      },
+    }),
+    {
+      feedUrl: 'https://displaay.net/cuttler/latest-mac.json',
+      arch: 'arm64',
+    },
+  )
+  assert.equal(parsedHex.byArch.arm64.zip.sha512, base64Sha)
+  assert.equal(parsedHex.byArch.arm64.zip.url, 'https://displaay.net/cuttler/Font-Buttler-0.5.0-arm64.zip')
+  assert.equal(parsedHex.htmlUrl, 'https://github.com/displaay/font-butler/releases')
+  assert.equal(parsedHex.publishedAt, null)
+
+  assert.throws(
+    () => parseAppUpdateFeedJson(JSON.stringify({ version: '0.5.0', files: {} }), { arch: 'arm64' }),
+    /no usable release assets/,
+  )
+  for (const badSize of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(
+      () =>
+        parseAppUpdateFeedJson(
+          JSON.stringify({
+            version: '0.5.0',
+            files: {
+              arm64: {
+                zip: {
+                  name: 'Font-Buttler-0.5.0-arm64.zip',
+                  url: 'https://github.com/displaay/font-butler/releases/download/v0.5.0/Font-Buttler-0.5.0-arm64.zip',
+                  sha512: base64Sha,
+                  size: badSize,
+                },
+              },
+            },
+          }),
+          { arch: 'arm64' },
+        ),
+      /no usable release assets/,
+    )
+  }
+})
+
+test('installer resolves relative asset URLs against configured feedUrl after a CDN redirect and enforces prerelease/size/feed limits', async () => {
+  const bytes = Buffer.from('cdn-redirect-relative-zip')
+  const customFeed = 'https://displaay.net/cuttler/latest-mac.json'
+  const redirectedManifestUrl = 'https://release-assets.githubusercontent.com/cdn/latest-mac.json'
+  const relativeManifest = JSON.stringify({
+    version: '0.5.0',
+    files: {
+      arm64: {
+        zip: {
+          name: 'Font-Buttler-0.5.0-arm64.zip',
+          url: 'Font-Buttler-0.5.0-arm64.zip',
+          sha512: sha512(bytes),
+          size: bytes.length,
+        },
+      },
+    },
+  })
+  const seen = []
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-rel-base-'))
+  const installer = createArm64Installer({
+    currentVersion: '0.4.3',
+    feedUrl: customFeed,
+    env: {},
+    probeRuntime: () => signedRuntime(),
+    makeTempDir: () => dir,
+    removeTemp: (target) => rmSync(target, { recursive: true, force: true }),
+    unzip: async (_zip, dest) => {
+      writeUpdateApp(dest, '0.5.0')
+      await writeUpdatePackageJson(dest, { name: 'font-butler', version: '0.5.0' })
+    },
+    verifyDownloadedApp: async () => ({ ok: true }),
+    spawnSwap: () => {},
+    quit: () => {},
+    pid: 21,
+    fetch: async (url) => {
+      seen.push(url)
+      if (url === customFeed) return httpResponse({ status: 302, location: redirectedManifestUrl })
+      if (url === redirectedManifestUrl) return httpResponse({ body: relativeManifest })
+      if (url === 'https://displaay.net/cuttler/Font-Buttler-0.5.0-arm64.zip') {
+        return httpResponse({ body: bytes, contentLength: bytes.length })
+      }
+      throw new Error(`unexpected ${url}`)
+    },
+  })
+  try {
+    const ok = await installer.start()
+    assert.equal(ok.ok, true, ok.error)
+    assert.equal(seen.includes('https://displaay.net/cuttler/Font-Buttler-0.5.0-arm64.zip'), true)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+
+  // Prerelease feed 0.5.0-rc.1 must not install over stable 0.4.3.
+  const preDir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-prerelease-'))
+  const preInstaller = createArm64Installer({
+    currentVersion: '0.4.3',
+    env: {},
+    probeRuntime: () => signedRuntime(),
+    makeTempDir: () => preDir,
+    removeTemp: (target) => rmSync(target, { recursive: true, force: true }),
+    fetch: async () =>
+      httpResponse({
+        body: feedJsonText('0.5.0-rc.1', [
+          { name: 'Font-Buttler-0.5.0-rc.1-arm64.zip', sha512: sha512(bytes), size: bytes.length },
+        ]),
+      }),
+  })
+  try {
+    const preResult = await preInstaller.start()
+    assert.equal(preResult.ok, false)
+    assert.match(preResult.error, /will not install prerelease 0\.5\.0-rc\.1/)
+  } finally {
+    rmSync(preDir, { recursive: true, force: true })
+  }
+
+  // Content-Length mismatch and oversized (>512 KiB) feed fail cleanly.
+  const sizeMismatchDir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-size-'))
+  const sizeInstaller = createArm64Installer({
+    currentVersion: '0.4.3',
+    env: {},
+    probeRuntime: () => signedRuntime(),
+    makeTempDir: () => sizeMismatchDir,
+    removeTemp: (target) => rmSync(target, { recursive: true, force: true }),
+    fetch: async (url) => {
+      if (url === APP_UPDATE_FEED_URL) {
+        return httpResponse({
+          body: feedJsonText('0.5.0', [
+            { name: 'Font-Buttler-0.5.0-arm64.zip', sha512: sha512(bytes), size: bytes.length },
+          ]),
+        })
+      }
+      return httpResponse({ body: bytes, contentLength: bytes.length + 10 })
+    },
+  })
+  try {
+    const sizeRes = await sizeInstaller.start()
+    assert.equal(sizeRes.ok, false)
+    assert.match(sizeRes.error, /size does not match/)
+  } finally {
+    rmSync(sizeMismatchDir, { recursive: true, force: true })
+  }
+
+  const bigFeedDir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-bigfeed-'))
+  const bigInstaller = createArm64Installer({
+    currentVersion: '0.4.3',
+    env: {},
+    probeRuntime: () => signedRuntime(),
+    makeTempDir: () => bigFeedDir,
+    removeTemp: (target) => rmSync(target, { recursive: true, force: true }),
+    fetch: async () => httpResponse({ body: 'a'.repeat(MAX_FEED_BYTES + 64) }),
+  })
+  try {
+    const bigRes = await bigInstaller.start()
+    assert.equal(bigRes.ok, false)
+    assert.match(bigRes.error, /exceeded maximum size/)
+  } finally {
+    rmSync(bigFeedDir, { recursive: true, force: true })
+  }
+})
+
+test('verifyDownloadedDeveloperIdApp validates codesign, staple, and team A7WWML89LQ directly', () => {
+  const okRun = (cmd, args) => {
+    if (cmd === 'codesign' && args.includes('-dv')) {
+      return {
+        status: 0,
+        stdout: '',
+        stderr: `Authority=Developer ID Application: Example\nTeamIdentifier=${TEAM}\n`,
+      }
+    }
+    return { status: 0, stdout: '', stderr: '' }
+  }
+  assert.deepEqual(verifyDownloadedDeveloperIdApp('/tmp/Cuttler.app', okRun), { ok: true })
+
+  assert.deepEqual(
+    verifyDownloadedDeveloperIdApp('/tmp/Cuttler.app', (cmd, args) =>
+      cmd === 'codesign' && args.includes('--verify') ? { status: 1, stdout: '', stderr: 'invalid' } : okRun(cmd, args),
+    ),
+    { ok: false, reason: 'The downloaded app failed codesign verification.' },
+  )
+
+  assert.deepEqual(
+    verifyDownloadedDeveloperIdApp('/tmp/Cuttler.app', (cmd) =>
+      cmd === 'xcrun' ? { status: 65, stdout: '', stderr: 'no staple' } : okRun(cmd, ['-dv']),
+    ),
+    { ok: false, reason: 'The downloaded app has no notarization staple.' },
+  )
+
+  assert.deepEqual(
+    verifyDownloadedDeveloperIdApp('/tmp/Cuttler.app', (cmd, args) =>
+      cmd === 'codesign' && args.includes('-dv')
+        ? { status: 0, stdout: '', stderr: 'Authority=Developer ID Application: Other\nTeamIdentifier=OTHERTEAM1\n' }
+        : { status: 0, stdout: '', stderr: '' },
+    ),
+    { ok: false, reason: 'The downloaded app is signed by a different team.' },
+  )
+})
+
+test('nodeManualFetch and loopback JSON update flow work against a real local HTTP socket server including deadlines', async () => {
+  const version = '0.9.5'
+  const zipBytes = Buffer.from('real-socket-zip-payload')
+  const dmgBytes = Buffer.from('real-socket-dmg-payload')
+  const releaseDir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-http-loopback-'))
+  const tempDir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-http-install-'))
+  const zipName = macArm64ArchiveName(version, 'zip')
+  const dmgName = macArm64ArchiveName(version, 'dmg')
+  writeFileSync(path.join(releaseDir, zipName), zipBytes)
+  writeFileSync(path.join(releaseDir, dmgName), dmgBytes)
+  writeFileSync(
+    path.join(releaseDir, 'latest-mac.yml'),
+    `${yml(version, [
+      { name: zipName, sha512: sha512(zipBytes), size: zipBytes.length },
+      { name: dmgName, sha512: sha512(dmgBytes), size: dmgBytes.length },
+    ])}path: ${zipName}\nsha512: ${sha512(zipBytes)}\n`,
+  )
+  await rewriteMacUpdateFeed(releaseDir, { relativeUrls: true })
+
+  let trickleTimer = null
+  const server = http.createServer((req, res) => {
+    const reqPath = (req.url || '/').split('?')[0]
+    if (reqPath === '/hang-headers') {
+      return
+    }
+    if (reqPath === '/trickle') {
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': '100' })
+      res.write('a')
+      trickleTimer = setInterval(() => {
+        if (!res.destroyed) res.write('b')
+      }, 20)
+      res.on('close', () => {
+        if (trickleTimer) {
+          clearInterval(trickleTimer)
+          trickleTimer = null
+        }
+      })
+      return
+    }
+    if (reqPath === '/redirect') {
+      res.writeHead(302, { Location: `/${zipName}` })
+      res.end()
+      return
+    }
+    const target = path.join(releaseDir, reqPath.replace(/^\/+/, ''))
+    if (existsSync(target) && statSync(target).isFile()) {
+      const data = readFileSync(target)
+      res.writeHead(200, { 'Content-Length': String(data.length) })
+      res.end(data)
+      return
+    }
+    res.writeHead(404)
+    res.end('Not Found')
+  })
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  const baseUrl = `http://127.0.0.1:${address.port}/`
+
+  try {
+    // 1. Real socket manual redirect + 200 response via nodeManualFetch
+    const redirRes = await nodeManualFetch(`${baseUrl}redirect`, { timeoutMs: 2000 })
+    assert.equal(redirRes.status, 302)
+    assert.equal(redirRes.headers.get('location'), `/${zipName}`)
+
+    // 2. Real socket response timeout when headers never arrive
+    await assert.rejects(
+      () => nodeManualFetch(`${baseUrl}hang-headers`, { responseTimeoutMs: 50, timeoutMs: 500 }),
+      (err) => err?.code === 'ETIMEDOUT',
+    )
+
+    // 3. End-to-end check + install against real HTTP loopback server serving latest-mac.json
+    const checker = createMainAppUpdateChecker({
+      currentVersion: '0.4.3',
+      env: { [APP_UPDATE_FEED_ENV]: baseUrl },
+      probeRuntime: () => signedRuntime({ testFeedBuild: true }),
+      arch: 'arm64',
+      fetch: nodeManualFetch,
+    })
+    const status = await checker.check({ now: 500 })
+    assert.equal(status.updateAvailable, true)
+    assert.equal(status.latestVersion, version)
+    assert.equal(status.preferredAsset?.url, `${baseUrl}${dmgName}`)
+
+    const swaps = []
+    const installer = createArm64Installer({
+      currentVersion: '0.4.3',
+      env: { [APP_UPDATE_FEED_ENV]: baseUrl },
+      probeRuntime: () => signedRuntime({ testFeedBuild: true }),
+      fetch: nodeManualFetch,
+      makeTempDir: () => tempDir,
+      removeTemp: (target) => rmSync(target, { recursive: true, force: true }),
+      unzip: async (_zip, dest) => {
+        writeUpdateApp(dest, version)
+        await writeUpdatePackageJson(dest, { name: 'font-butler', version, fontButlerTestFeed: true })
+      },
+      verifyDownloadedApp: async () => ({ ok: true }),
+      spawnSwap: (swap) => swaps.push(swap),
+      quit: () => {},
+      pid: 31,
+    })
+    const installed = await installer.start()
+    assert.equal(installed.ok, true, installed.error)
+    assert.equal(installed.mode, 'inplace')
+    assert.equal(swaps.length, 1)
+
+    // 4. Overall download deadline aborts a slow-trickle response even while bytes keep arriving
+    const trickleDir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-trickle-'))
+    const trickleManifest = JSON.stringify({
+      version,
+      files: {
+        arm64: {
+          zip: {
+            name: zipName,
+            url: `${baseUrl}trickle`,
+            sha512: sha512(Buffer.alloc(100, 97)),
+            size: 100,
+          },
+        },
+      },
+    })
+    const trickleInstaller = createArm64Installer({
+      currentVersion: '0.4.3',
+      env: { [APP_UPDATE_FEED_ENV]: baseUrl },
+      probeRuntime: () => signedRuntime({ testFeedBuild: true }),
+      downloadTimeoutMs: 120,
+      idleTimeoutMs: 5_000,
+      makeTempDir: () => trickleDir,
+      removeTemp: (target) => rmSync(target, { recursive: true, force: true }),
+      fetch: (url, init) => {
+        if (url === `${baseUrl}latest-mac.json`) return Promise.resolve(httpResponse({ body: trickleManifest }))
+        return nodeManualFetch(url, init)
+      },
+    })
+    try {
+      const trickleRes = await trickleInstaller.start()
+      assert.equal(trickleRes.ok, false)
+      assert.match(trickleRes.error, /possibly blocked by a firewall \(ETIMEDOUT\)/)
+      // Installer must reset running=false after deadline so a follow-up start is not ignored.
+      const followUp = await trickleInstaller.start()
+      assert.notEqual(followUp.ignored, true)
+    } finally {
+      rmSync(trickleDir, { recursive: true, force: true })
+    }
+  } finally {
+    if (trickleTimer) clearInterval(trickleTimer)
+    await new Promise((resolve) => server.close(resolve))
+    rmSync(releaseDir, { recursive: true, force: true })
+    rmSync(tempDir, { recursive: true, force: true })
+  }
+})
+

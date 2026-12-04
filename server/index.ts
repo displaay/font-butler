@@ -15,7 +15,6 @@ import {
   MAX_UPLOAD_FILES,
 } from '../core/constants.ts'
 import { denyRemoteRequest, isAuthorizedApiRequest, resolveStaticAsset } from '../core/http.ts'
-import { checkAppUpdate } from '../core/app-update.ts'
 import { currentCatalogGeneration } from '../core/catalog.ts'
 import { FontButlerService } from '../core/service.ts'
 import { mountSessionLogoutRoutes } from './session-logout.ts'
@@ -120,7 +119,6 @@ const CATALOG_READ_PATHS = new Set([
   '/api/projects',
   '/api/test-installs',
   '/api/events',
-  '/api/app-update',
   '/api/backup/preview',
 ])
 
@@ -267,12 +265,6 @@ app.get('/api/health', (c) =>
     readyAt: initState.readyAt,
   }),
 )
-
-app.get('/api/app-update', async (c) => {
-  const refresh = c.req.query('refresh') === '1' || c.req.query('refresh') === 'true'
-  const update = await checkAppUpdate({ refresh })
-  return c.json({ update })
-})
 
 app.get('/api/bootstrap', (c) => {
   const payload = {

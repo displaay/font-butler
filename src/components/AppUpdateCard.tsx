@@ -14,11 +14,13 @@ import { formatBytes } from '@/lib/utils'
 
 export function AppUpdateCard({
   status,
+  installError = null,
   checking = false,
   onCheck,
   compact = false,
 }: {
   status: AppUpdateStatus | null
+  installError?: string | null
   checking?: boolean
   onCheck?: () => void
   compact?: boolean
@@ -26,6 +28,8 @@ export function AppUpdateCard({
   const updateAvailable = Boolean(status?.updateAvailable)
   const releaseUrl = status ? appUpdateReleaseUrl(status) : APP_UPDATE_GITHUB_RELEASES_URL
   const downloadUrl = status ? appUpdateDownloadUrl(status) : null
+  const manualDownloadUrl = downloadUrl || releaseUrl
+  const errorMessage = (installError || status?.error || '').trim() || null
   const asset = status?.preferredAsset
   const running = appUpdateRunningLine(status)
   const versionLabel = updateAvailable
@@ -82,6 +86,25 @@ export function AppUpdateCard({
           </Button>
         </div>
       </div>
+      {errorMessage ? (
+        <div
+          role="alert"
+          data-app-update-error="true"
+          className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-[7px] border border-red-500/25 bg-red-500/8 px-3 py-2 text-xs text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300"
+        >
+          <span className="min-w-0 flex-1 leading-relaxed">{errorMessage}</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className={settingsSoftButtonClass}
+            onClick={() => void openAppUpdateUrl(manualDownloadUrl)}
+          >
+            <Download />
+            Download manually
+          </Button>
+        </div>
+      ) : null}
       {updateAvailable && status?.releaseNotes ? (
         <pre className="mt-3 max-h-40 overflow-auto whitespace-pre-wrap rounded-[7px] bg-[#F4F4F5] px-3 py-2 text-xs leading-5 text-[#18181B] dark:bg-[#27272a] dark:text-[#fafafa]">
           {status.releaseNotes}

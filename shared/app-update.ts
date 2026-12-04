@@ -1,11 +1,32 @@
-export const APP_UPDATE_GITHUB_OWNER = 'displaay'
-export const APP_UPDATE_GITHUB_REPO = 'font-butler'
-export const APP_UPDATE_GITHUB_RELEASES_URL = `https://github.com/${APP_UPDATE_GITHUB_OWNER}/${APP_UPDATE_GITHUB_REPO}/releases`
-export const APP_UPDATE_GITHUB_LATEST_API = `https://api.github.com/repos/${APP_UPDATE_GITHUB_OWNER}/${APP_UPDATE_GITHUB_REPO}/releases/latest`
+import {
+  APP_UPDATE_FEED_FILE,
+  APP_UPDATE_FEED_URL,
+  APP_UPDATE_GITHUB_OWNER,
+  APP_UPDATE_GITHUB_REPO,
+  APP_UPDATE_GITHUB_RELEASES_URL,
+  RETAIL_EULA_EXTERNAL_URL,
+  appUpdateRowLabel,
+  compareVersions,
+  isAllowedAppUpdateUrl,
+  isNewerVersion,
+  normalizeVersion,
+  parseSemver,
+} from '../electron/app-update.mjs'
 
-/** Read-only token for private repos until Releases are public. */
-export const APP_UPDATE_GITHUB_TOKEN_ENV = 'FONT_BUTLER_GITHUB_TOKEN'
-export const APP_UPDATE_GITHUB_TOKEN_FALLBACK_ENV = 'GITHUB_TOKEN'
+export {
+  APP_UPDATE_FEED_FILE,
+  APP_UPDATE_FEED_URL,
+  APP_UPDATE_GITHUB_OWNER,
+  APP_UPDATE_GITHUB_REPO,
+  APP_UPDATE_GITHUB_RELEASES_URL,
+  RETAIL_EULA_EXTERNAL_URL,
+  appUpdateRowLabel,
+  compareVersions,
+  isAllowedAppUpdateUrl,
+  isNewerVersion,
+  normalizeVersion,
+  parseSemver,
+}
 
 /** Auto-download / auto-install stay off until Apple signing and notarization land. */
 export const APP_UPDATE_AUTO_INSTALL = 'parked' as const
@@ -45,84 +66,9 @@ export type AppUpdateStatus = {
   testFeedDataDir?: string
 }
 
-export type GithubReleaseAssetJson = {
-  name?: string
-  browser_download_url?: string
-  content_type?: string
-  size?: number
-}
-
-export type GithubReleaseJson = {
-  tag_name?: string
-  name?: string
-  body?: string | null
-  html_url?: string
-  published_at?: string | null
-  draft?: boolean
-  prerelease?: boolean
-  assets?: GithubReleaseAssetJson[]
-}
-
 export type AppUpdatePlatform = {
   platform: string
   arch: string
-}
-
-export function normalizeVersion(raw: string | null | undefined): string {
-  return (raw ?? '').trim().replace(/^v/i, '')
-}
-
-function numericParts(raw: string): { core: number[]; pre: string } {
-  const normalized = normalizeVersion(raw)
-  const [main = '0', preWithBuild = ''] = normalized.split('-')
-  const pre = preWithBuild.split('+')[0] ?? ''
-  const core = main
-    .split('.')
-    .slice(0, 3)
-    .map((part) => {
-      const match = part.match(/^\d+/)
-      return match ? Number.parseInt(match[0], 10) : 0
-    })
-  while (core.length < 3) core.push(0)
-  return { core, pre }
-}
-
-/** Compare two version strings. Returns -1 if a < b, 0 if equal, 1 if a > b. */
-export function compareVersions(a: string, b: string): number {
-  const left = numericParts(a)
-  const right = numericParts(b)
-  for (let i = 0; i < 3; i += 1) {
-    const delta = (left.core[i] ?? 0) - (right.core[i] ?? 0)
-    if (delta < 0) return -1
-    if (delta > 0) return 1
-  }
-  if (!left.pre && !right.pre) return 0
-  if (!left.pre) return 1
-  if (!right.pre) return -1
-  if (left.pre < right.pre) return -1
-  if (left.pre > right.pre) return 1
-  return 0
-}
-
-export function isNewerVersion(latest: string, current: string): boolean {
-  return compareVersions(latest, current) > 0
-}
-
-/** Pinned Displaay EULA page opened from the retail sync consent dialog. Keep in sync with `RETAIL_EULA_URL`. */
-export const RETAIL_EULA_EXTERNAL_URL = 'https://displaay.net/help/licenses#read-full-terms'
-
-export function isAllowedAppUpdateUrl(url: string): boolean {
-  let parsed: URL
-  try {
-    parsed = new URL(url)
-  } catch {
-    return false
-  }
-  if (parsed.protocol !== 'https:') return false
-  if (url === RETAIL_EULA_EXTERNAL_URL) return true
-  if (parsed.hostname !== 'github.com') return false
-  const prefix = `/${APP_UPDATE_GITHUB_OWNER}/${APP_UPDATE_GITHUB_REPO}`
-  return parsed.pathname === prefix || parsed.pathname.startsWith(`${prefix}/`)
 }
 
 export function sanitizeAppUpdateUrl(url: string | null | undefined): string | null {
@@ -168,22 +114,6 @@ export function preferredReleaseAsset(
   return best
 }
 
-export function parseGithubReleaseAssets(raw: GithubReleaseAssetJson[] | undefined): AppUpdateAsset[] {
-  const assets: AppUpdateAsset[] = []
-  for (const item of raw ?? []) {
-    const name = (item.name ?? '').trim()
-    const url = sanitizeAppUpdateUrl(item.browser_download_url)
-    if (!name || !url) continue
-    assets.push({
-      name,
-      url,
-      contentType: item.content_type,
-      size: typeof item.size === 'number' ? item.size : undefined,
-    })
-  }
-  return assets
-}
-
 export function emptyAppUpdateStatus(
   currentVersion: string,
   extra: Partial<AppUpdateStatus> = {},
@@ -202,41 +132,6 @@ export function emptyAppUpdateStatus(
     checkedAt: extra.checkedAt ?? Date.now(),
     ...extra,
   }
-}
-
-export function parseGithubRelease(
-  json: GithubReleaseJson,
-  currentVersion: string,
-  options: { now?: number; platform?: AppUpdatePlatform } = {},
-): AppUpdateStatus {
-  const current = normalizeVersion(currentVersion) || currentVersion
-  if (json.draft || json.prerelease) {
-    return emptyAppUpdateStatus(current, {
-      checkedAt: options.now,
-      htmlUrl: sanitizeAppUpdateUrl(json.html_url) ?? APP_UPDATE_GITHUB_RELEASES_URL,
-    })
-  }
-  const latest = normalizeVersion(json.tag_name || json.name || '')
-  const notes = typeof json.body === 'string' ? json.body.trim() : ''
-  const assets = parseGithubReleaseAssets(json.assets)
-  return {
-    currentVersion: current,
-    latestVersion: latest || null,
-    updateAvailable: latest ? isNewerVersion(latest, current) : false,
-    releaseName: (json.name ?? '').trim() || latest || null,
-    releaseNotes: notes ? notes.slice(0, APP_UPDATE_NOTES_LIMIT) : null,
-    htmlUrl: sanitizeAppUpdateUrl(json.html_url) ?? APP_UPDATE_GITHUB_RELEASES_URL,
-    publishedAt: json.published_at ?? null,
-    assets,
-    preferredAsset: preferredReleaseAsset(assets, options.platform ?? currentPlatform()),
-    autoInstall: APP_UPDATE_AUTO_INSTALL,
-    checkedAt: options.now ?? Date.now(),
-  }
-}
-
-export function appUpdateRowLabel(status: Pick<AppUpdateStatus, 'updateAvailable' | 'latestVersion'>): string {
-  if (!status.updateAvailable || !status.latestVersion) return ''
-  return `Cuttler ${status.latestVersion}`
 }
 
 /**

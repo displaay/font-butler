@@ -34,7 +34,9 @@ import { isAllowedAppUpdateUrl, trayTooltip } from './app-update.mjs'
 import {
   cleanupOpenedUpdateDmgs,
   createAppUpdateInstaller,
+  createMainAppUpdateChecker,
   detectAppUpdateRuntime,
+  nodeManualFetch,
   openedUpdateDmgRecordFile,
   outermostAppBundle,
   readAppTestFeedMarker,
@@ -2450,11 +2452,6 @@ function handleApiEvent(event) {
       deliverWatchNotices(watchNoticeBuffer.push(event.notice))
     }
   }
-  if (event.type === 'app-update' && event.update) {
-    appUpdate = event.update
-    refreshTrayMenu()
-    Menu.setApplicationMenu(buildAppMenu())
-  }
 }
 
 async function loadCatalog() {
@@ -2504,6 +2501,7 @@ function appUpdateInstaller() {
       probeRuntime: () => probeInstallRuntime(),
       openPath: (file) => shell.openPath(file),
       openedDmgRecord: openedUpdateDmgRecordFile(app.getPath('userData')),
+      onLog: (_level, message) => logDebug('app-update', message),
       quit: () => {
         isQuitting = true
         app.quit()
@@ -2519,22 +2517,43 @@ function appUpdateInstaller() {
   return appUpdateInstall
 }
 
-async function loadAppUpdate(refresh = false) {
-  // Version check only. Downloading waits for a click on the Settings Update badge.
-  try {
-    await ensureApiToken()
-    const url = `${API}/api/app-update${refresh ? '?refresh=1' : ''}`
-    const response = await fetch(url, {
-      headers: apiHeaders(),
+function broadcastAppUpdate(status) {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('app-update', status)
+  }
+}
+
+let mainAppUpdateChecker
+function appUpdateChecker() {
+  if (!mainAppUpdateChecker) {
+    mainAppUpdateChecker = createMainAppUpdateChecker({
+      env: process.env,
+      currentVersion: () => app.getVersion(),
+      probeRuntime: () => probeInstallRuntime(),
+      fetch: nodeManualFetch,
+      onLog: (_level, message) => logDebug('app-update', message),
     })
-    const data = await response.json()
-    if (data && data.update && typeof data.update === 'object') {
-      appUpdate = data.update
+  }
+  return mainAppUpdateChecker
+}
+
+async function loadAppUpdate(refresh = false) {
+  // Version check only, run directly from the main Cuttler binary via node:https
+  // so macOS per-app firewalls attribute it to Cuttler rather than Cuttler Helper.
+  // Downloading waits for a click on the Settings Update badge.
+  try {
+    const status = await appUpdateChecker().check({ refresh })
+    if (status && typeof status === 'object') {
+      appUpdate = status
       refreshTrayMenu()
       Menu.setApplicationMenu(buildAppMenu())
+      broadcastAppUpdate(status)
     }
+    return status
   } catch (error) {
-    console.error('Failed to check GitHub Releases', error)
+    logDebug('app-update', `loadAppUpdate failed: ${error instanceof Error ? error.message : String(error)}`)
+    console.error('Failed to check app updates', error)
+    return appUpdate
   }
 }
 
@@ -3378,6 +3397,14 @@ ipcMain.handle('open-finder-sync-login-items', () => {
   }
   return true
 })
+
+ipcMain.handle('check-app-update', async (_event, refresh) => ({
+  update: await loadAppUpdate(refresh === true),
+}))
+
+ipcMain.handle('app-update-state', () => ({
+  update: appUpdateChecker().snapshot() ?? appUpdate,
+}))
 
 ipcMain.handle('install-app-update', () => appUpdateInstaller().start())
 

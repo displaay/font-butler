@@ -28,13 +28,17 @@ export async function openAppUpdateUrl(url: string): Promise<boolean> {
 export function appUpdateReleaseUrl(
   status: Pick<AppUpdateStatus, 'htmlUrl'>,
 ): string {
-  return status.htmlUrl || APP_UPDATE_GITHUB_RELEASES_URL
+  const candidate = status.htmlUrl?.trim()
+  if (candidate && isAllowedAppUpdateUrl(candidate)) return candidate
+  return APP_UPDATE_GITHUB_RELEASES_URL
 }
 
 export function appUpdateDownloadUrl(
   status: Pick<AppUpdateStatus, 'preferredAsset'>,
 ): string | null {
-  return status.preferredAsset?.url ?? null
+  const candidate = status.preferredAsset?.url?.trim()
+  if (!candidate) return null
+  return isAllowedAppUpdateUrl(candidate) ? candidate : null
 }
 
 export type AppUpdateInstallPhase = 'idle' | 'downloading' | 'verifying' | 'installing' | 'opening' | 'error'

@@ -241,6 +241,7 @@ export function SettingsDialog({
   onSettingsChange,
   onDestinationsChange,
   appUpdate = null,
+  appUpdateError = null,
   checkingAppUpdate = false,
   onCheckAppUpdate,
   highlightAppUpdate = false,
@@ -258,6 +259,7 @@ export function SettingsDialog({
   onSettingsChange: (settings: AppSettings) => void
   onDestinationsChange?: (destinations: DestinationCapability[]) => void
   appUpdate?: AppUpdateStatus | null
+  appUpdateError?: string | null
   checkingAppUpdate?: boolean
   onCheckAppUpdate?: (refresh?: boolean) => void
   highlightAppUpdate?: boolean
@@ -536,6 +538,7 @@ export function SettingsDialog({
                   isDesktop={isDesktop}
                   onSave={save}
                   appUpdate={appUpdate}
+                  appUpdateError={appUpdateError}
                   checkingAppUpdate={checkingAppUpdate}
                   onCheckAppUpdate={onCheckAppUpdate}
                   highlightAppUpdate={highlightAppUpdate}
@@ -647,6 +650,7 @@ function GeneralPane({
   isDesktop,
   onSave,
   appUpdate,
+  appUpdateError,
   checkingAppUpdate,
   onCheckAppUpdate,
   highlightAppUpdate,
@@ -657,6 +661,7 @@ function GeneralPane({
   isDesktop: boolean
   onSave: (patch: SettingsPatch) => Promise<void>
   appUpdate: AppUpdateStatus | null
+  appUpdateError: string | null
   checkingAppUpdate: boolean
   onCheckAppUpdate?: (refresh?: boolean) => void
   highlightAppUpdate: boolean
@@ -725,6 +730,7 @@ function GeneralPane({
       >
         <AppUpdateCard
           status={appUpdate}
+          installError={appUpdateError}
           checking={checkingAppUpdate}
           onCheck={onCheckAppUpdate ? () => onCheckAppUpdate(true) : undefined}
         />
