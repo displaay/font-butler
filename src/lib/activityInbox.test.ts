@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  activityDateGroup,
   activityItemLabel,
+  activityMarkerKind,
+  activityMetaLine,
   activityRowLabel,
   activityTriggerLabel,
+  groupActivityByDate,
   isBackgroundActivityTrigger,
   entryActivityLabel,
   mergeUnreadFlags,
+  recentActivity,
   unreadActivityCount,
   unreadOperationIdsToMark,
 } from './activityInbox.ts'
@@ -115,6 +120,72 @@ test('activityItemLabel upgrades family-only labels from the catalog', () => {
 
 test('unreadActivityCount ignores read operations', () => {
   assert.equal(unreadActivityCount([op('a', { unread: true }), op('b'), op('c', { unread: true })]), 2)
+})
+
+test('activity markers prefer undone, then failure, then unread', () => {
+  assert.equal(activityMarkerKind({ undone: true, outcome: 'failed', unread: true }), 'undone')
+  assert.equal(activityMarkerKind({ outcome: 'failed', unread: true }), 'failed')
+  assert.equal(activityMarkerKind({ outcome: 'partial' }), 'failed')
+  assert.equal(activityMarkerKind({ outcome: 'succeeded', unread: true }), 'unread')
+  assert.equal(activityMarkerKind({ outcome: 'succeeded' }), 'done')
+})
+
+test('activity meta line keeps time, files, trigger, and result', () => {
+  const now = 1_700_000_000_000
+  assert.equal(
+    activityMetaLine(
+      {
+        startedAt: now - 2 * 60_000,
+        trigger: 'import',
+        outcome: 'succeeded',
+        items: [{}, {}, {}, {}],
+      },
+      now,
+    ),
+    '2m ago · 4 files · import · succeeded',
+  )
+  assert.equal(
+    activityMetaLine(
+      { startedAt: now - 60_000, trigger: 'manual', outcome: 'succeeded', undone: true, items: [{}] },
+      now,
+    ),
+    '1m ago · manual · succeeded · undone',
+  )
+})
+
+test('activity groups by local calendar day and keeps order', () => {
+  const now = new Date(2026, 11, 4, 15, 0, 0).getTime()
+  const today = new Date(2026, 11, 4, 9, 0, 0).getTime()
+  const yesterday = new Date(2026, 11, 3, 23, 0, 0).getTime()
+  const earlier = new Date(2026, 11, 1, 12, 0, 0).getTime()
+  assert.equal(activityDateGroup(today, now), 'today')
+  assert.equal(activityDateGroup(yesterday, now), 'yesterday')
+  assert.equal(activityDateGroup(earlier, now), 'earlier')
+  const groups = groupActivityByDate(
+    [
+      { id: 'later-today', startedAt: today },
+      { id: 'yesterday', startedAt: yesterday },
+      { id: 'earlier', startedAt: earlier },
+    ],
+    now,
+  )
+  assert.deepEqual(
+    groups.map((group) => group.label),
+    ['Today', 'Yesterday', 'Earlier'],
+  )
+  assert.deepEqual(groups[0]?.items.map((item) => item.id), ['later-today'])
+})
+
+test('recent activity is newest first and capped', () => {
+  const items = recentActivity(
+    [
+      { id: 'old', startedAt: 1 },
+      { id: 'new', startedAt: 3 },
+      { id: 'mid', startedAt: 2 },
+    ],
+    2,
+  )
+  assert.deepEqual(items.map((item) => item.id), ['new', 'mid'])
 })
 
 test('foreground busy operations stay read', () => {

@@ -136,6 +136,7 @@ Object.defineProperty(globalThis, 'ResizeObserver', {
 const React = await import('react')
 const { createRoot } = await import('react-dom/client')
 const { LibraryFiltersPanel, Sidebar } = await import('../src/components/Sidebar.tsx')
+const { TooltipProvider } = await import('../src/components/ui/tooltip.tsx')
 
 const groupsOpen = {
   Status: true,
@@ -198,7 +199,7 @@ function Harness({ initial }: { initial: LibraryFilter[] }) {
 
 function SidebarHarness() {
   const [tab, setTab] = React.useState<'library' | 'system' | 'activity'>('library')
-  return React.createElement(Sidebar, {
+  return React.createElement(TooltipProvider, null, React.createElement(Sidebar, {
     query: '',
     onQueryChange: () => {},
     tab,
@@ -214,7 +215,7 @@ function SidebarHarness() {
     onLibraryFiltersChange: () => {},
     counts: { library: 0, system: 0, updates: 0, activity: 0 },
     onOpenSettings: () => {},
-  })
+  }))
 }
 
 describe('library filter controls', { concurrency: 1 }, () => {

@@ -1,4 +1,5 @@
 import { entryFormatOf } from './formats.ts'
+import { formatRelativeTime } from './utils.ts'
 import type { CatalogEntry, FontFaceInfo, Operation } from './types'
 
 export const ACTIVITY_ACTION_LABELS: Record<string, string> = {
@@ -149,4 +150,81 @@ export function mergeUnreadFlags(
   return operations.map((operation) =>
     wanted.has(operation.id) ? { ...operation, unread: true } : operation,
   )
+}
+
+export type ActivityMarkerKind = 'undone' | 'failed' | 'unread' | 'done'
+
+export function activityMarkerKind(operation: {
+  undone?: boolean
+  outcome: string
+  unread?: boolean
+}): ActivityMarkerKind {
+  if (operation.undone) return 'undone'
+  if (operation.outcome === 'failed' || operation.outcome === 'partial') return 'failed'
+  if (operation.unread) return 'unread'
+  return 'done'
+}
+
+export function activityMetaLine(
+  operation: {
+    startedAt: number
+    trigger: string
+    outcome: string
+    undone?: boolean
+    items?: readonly unknown[]
+  },
+  now = Date.now(),
+): string {
+  const parts = [formatRelativeTime(operation.startedAt, now)]
+  const count = operation.items?.length ?? 0
+  if (count > 1) parts.push(`${count} files`)
+  parts.push(activityTriggerLabel(operation.trigger), operation.outcome)
+  if (operation.undone) parts.push('undone')
+  return parts.join(' · ')
+}
+
+export type ActivityDateGroupId = 'today' | 'yesterday' | 'earlier'
+
+const ACTIVITY_DATE_LABELS: Record<ActivityDateGroupId, string> = {
+  today: 'Today',
+  yesterday: 'Yesterday',
+  earlier: 'Earlier',
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+export function activityDateGroup(startedAt: number, now = Date.now()): ActivityDateGroupId {
+  const start = new Date(startedAt)
+  const current = new Date(now)
+  const startDay = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate())
+  const today = Date.UTC(current.getFullYear(), current.getMonth(), current.getDate())
+  const diff = Math.round((today - startDay) / DAY_MS)
+  if (diff <= 0) return 'today'
+  if (diff === 1) return 'yesterday'
+  return 'earlier'
+}
+
+export function groupActivityByDate<T extends { startedAt: number }>(
+  operations: readonly T[],
+  now = Date.now(),
+): Array<{ id: ActivityDateGroupId; label: string; items: T[] }> {
+  const buckets: Record<ActivityDateGroupId, T[]> = { today: [], yesterday: [], earlier: [] }
+  for (const operation of operations) buckets[activityDateGroup(operation.startedAt, now)].push(operation)
+  return (['today', 'yesterday', 'earlier'] as const)
+    .filter((id) => buckets[id].length > 0)
+    .map((id) => ({ id, label: ACTIVITY_DATE_LABELS[id], items: buckets[id] }))
+}
+
+export const ACTIVITY_PREVIEW_LIMIT = 8
+
+export function recentActivity<T extends { startedAt: number }>(
+  operations: readonly T[],
+  limit = ACTIVITY_PREVIEW_LIMIT,
+): T[] {
+  return [...operations].sort((left, right) => right.startedAt - left.startedAt).slice(0, limit)
+}
+
+export function activityCountLabel(count: number, noun: 'event' | 'unread'): string {
+  if (noun === 'unread') return `${count} unread`
+  return count === 1 ? '1 event' : `${count} events`
 }

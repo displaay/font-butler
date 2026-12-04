@@ -90,7 +90,6 @@ import {
 } from '@/lib/api'
 import {
   mergeUnreadFlags,
-  unreadActivityCount,
   unreadOperationIdsToMark,
 } from '@/lib/activityInbox'
 import { appUpdateInstallFromMain } from '@/lib/app-update'
@@ -262,6 +261,8 @@ function AppShell() {
   >(null)
   const [systemFaces, setSystemFaces] = useState<SystemFace[]>([])
   const [tab, setTab] = useState<Tab>('library')
+  const [activityFocusRequest, setActivityFocusRequest] = useState(0)
+  const consumeActivityFocus = useCallback(() => setActivityFocusRequest(0), [])
   const [query, setQuery] = useState('')
   const [searchTokens, setSearchTokens] = useState<SearchToken[]>([])
   const [selectedFamily, setSelectedFamily] = useState<string | null>(null)
@@ -1331,8 +1332,6 @@ function AppShell() {
     systemFaces,
     operations.length,
   ])
-  const activityUnread = useMemo(() => unreadActivityCount(operations), [operations])
-
   const visibleGroups = useMemo(
     () =>
       tab === 'system' || tab === 'activity' ? [] : tab === 'updates' ? updateGroups : libraryGroups,
@@ -1356,6 +1355,10 @@ function AppShell() {
       setTab('library')
     }
   }, [tab, allUpdates.length, retail])
+
+  useEffect(() => {
+    if (tab !== 'activity') setActivityFocusRequest(0)
+  }, [tab])
 
   const searchTab = tabWithSearchHits({
     current: tab,
@@ -2815,7 +2818,17 @@ function AppShell() {
           duplicatesCount={duplicates.length}
           onOpenDuplicates={() => setDuplicatesOpen(true)}
           counts={tabCounts}
-          activityUnread={activityUnread}
+          activityOperations={operations}
+          activityEntries={entries}
+          onOpenActivity={() => {
+            setTab('activity')
+            setActivityFocusRequest((value) => value + 1)
+          }}
+          onUndoActivity={(id) =>
+            void run(() => api.undo(id), { pending: 'Undoing…', done: 'Undid the last change' })
+          }
+          onMarkActivityRead={() => void markAllActivityRead()}
+          onClearActivity={() => void clearAllActivity()}
           hasAppUpdate={Boolean(appUpdate?.updateAvailable)}
           hasFontUpdates={allUpdates.length > 0}
           searching={searching}
@@ -2959,7 +2972,13 @@ function AppShell() {
               </div>
             )}
             <ScrollArea className="min-h-0 flex-1" viewportRef={libraryViewportRef}>
-              <div className={cn('flex min-h-full flex-col p-3', showBatchBar && 'pb-24')}>
+              <div
+                className={cn(
+                  'flex min-h-full flex-col',
+                  tab !== 'activity' && 'p-3',
+                  showBatchBar && tab !== 'activity' && 'pb-24',
+                )}
+              >
                 {!loading && tab === 'updates' && retailUpdateCount(retail) > 0 && retail ? (
                   <div className="pt-3">
                     <RetailUpdateCard
@@ -2984,6 +3003,8 @@ function AppShell() {
                     query={query}
                     entries={entries}
                     highlightId={highlightOperation}
+                    focusRequest={activityFocusRequest}
+                    onFocusHandled={consumeActivityFocus}
                     onUndo={(id) =>
                       void run(() => api.undo(id), { pending: 'Undoing…', done: 'Undid the last change' })
                     }

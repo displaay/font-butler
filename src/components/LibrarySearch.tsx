@@ -166,9 +166,9 @@ export function LibrarySearch({
 
   return (
     <div className="relative">
-      <div className="flex min-h-7 items-center gap-1 rounded-full border bg-background px-2.5">
-        <Search className="size-3.5 shrink-0 text-muted-foreground" />
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 py-1">
+      <div className="sidebar-search">
+        <Search className="size-3.5 shrink-0 text-[var(--sidebar-search-icon)]" strokeWidth={1.75} aria-hidden />
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
           {barTags.map((tag) => (
             <button
               key={tag.key}
@@ -199,7 +199,7 @@ export function LibrarySearch({
             aria-expanded={menuOpen}
             aria-activedescendant={menuOpen && activeIndex >= 0 ? `library-search-option-${activeIndex}` : undefined}
             role="combobox"
-            className="h-5 min-w-[4rem] flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:appearance-none"
+            className="h-5 min-w-[4rem] flex-1 bg-transparent text-[13px] text-[var(--sidebar-ink)] outline-none placeholder:text-[var(--sidebar-search-placeholder)] [&::-webkit-search-cancel-button]:appearance-none"
           />
         </div>
       </div>
