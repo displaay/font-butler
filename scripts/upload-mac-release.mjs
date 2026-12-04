@@ -12,6 +12,10 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 
 export const MAC_RELEASE_NOTES = `This build is signed with Developer ID and notarized by Apple.
 
+What is new in 0.4.4:
+
+Redesigned Settings dialog with 13 lightweight subcategories (#131), Grid View with Soft Tile cards (#132), redesigned list and text previews and top toolbar (#134), a new font detail panel and a compact Tester (#138), a lighter sidebar with an Activity bell and an Activity page (#137), and the projects sort menu stays inside the window (#133). The update check now runs in the main app process against a static latest-mac.json feed, so Cuttler no longer calls api.github.com from a helper (#139).
+
 If you are on Font Buttler 0.3.8 or earlier, download this version manually once and replace the app. Those builds were ad-hoc signed, and their Update badge does not install. After this signed version is the one you run, later releases install from the Update badge next to Settings.
 
 Uninstall and unlink removes an installed font from the library and leaves its source file on disk. It is on the font card menu, the selection bar, and the inspector, asks first, and is recorded in Activity. Watch folders do not import that file again until you add it back (#73).
