@@ -21,7 +21,7 @@ import { mixedFormatWarning, occupyingFormats, formatSwap, formatSwapLabel, uniq
 import { SPECIMEN_SHORTCUT_KEY } from '@/lib/selection'
 import { collectionScopeLabel, displayStateLabel, familyCopyDestinations, needsLocateSource } from '@/lib/state'
 import { formatBytes, formatRelativeTime } from '@/lib/utils'
-import { entryHasTrackedSource, familyBadgeEntry, familyNameOf, hasManagedInstall, hasRetailSyncedSource } from '@/lib/group'
+import { entryHasPreviewFile, entryHasTrackedSource, familyBadgeEntry, familyNameOf, hasManagedInstall, hasRetailSyncedSource } from '@/lib/group'
 import type { CatalogBatchPlan, SystemBatchPlan } from '@/lib/batch'
 import { entryHasActiveRetailSync, type CatalogEntry, type FamilyGroup, type PreviewPreferences, type ProjectSet, type RetailSyncView, type SystemFamilyGroup } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -997,11 +997,12 @@ function DetailSpecimen({
   const line =
     caption ??
     (entry ? `${styleName} · ${entry.format} · ${which}`.toUpperCase() : '')
+  const previewAvailable = entry ? entryHasPreviewFile(entry) : Boolean(resolvedFamily)
   const { ready, failed, retry } = usePreviewFontStatus(
     resolvedFamily,
     entry?.faces[0]?.weight ?? weight,
     entry ? Boolean(entry.faces[0]?.italic) : italic,
-    Boolean(resolvedFamily),
+    previewAvailable,
   )
   return (
     <div data-detail-specimen="" className="-mx-5 border-y border-[var(--row-hairline)] px-5 py-4">

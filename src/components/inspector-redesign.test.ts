@@ -302,6 +302,103 @@ test('font detail keeps actions, information, and opens the tester', async () =>
   }
 })
 
+test('install instance stays disabled while font work is pending', async () => {
+  const item = entry('uninstalled')
+  const installed: string[] = []
+  const host = await mount(
+    createElement(Inspector, {
+      group: group(item),
+      entry: item,
+      statusSummary: null,
+      selectedEntryId: item.id,
+      onSelectEntry: () => {},
+      instanceActions: {
+        entries: [item],
+        busy: true,
+        onInstall: (id: string) => installed.push(id),
+        onActivate: () => {},
+        onDeactivate: () => {},
+        onUninstall: () => {},
+        onInstallToAdobe: () => {},
+      },
+      systemGroup: null,
+      busy: true,
+      specimen: { ...DEFAULT_SPECIMEN },
+      onSpecimenChange: () => {},
+      familyDetail: { familyKey: 'Liberation Sans', rating: null, comment: '' },
+      onFamilyRating: () => {},
+      onFamilyComment: () => {},
+      pane: 'details',
+      onPaneChange: () => {},
+      onInstall: () => {},
+      onInstallAs: () => {},
+      onReinstall: () => {},
+      onUninstall: () => {},
+      onDeactivate: () => {},
+      onActivate: () => {},
+      onReveal: () => {},
+      onUninstallSystem: () => {},
+      onDeactivateSystem: () => {},
+      onRevealSystem: () => {},
+      onForget: () => {},
+      onDeleteFiles: () => {},
+    }),
+  )
+  try {
+    const installInstance = buttonNamed(host.host, 'Install instance')
+    assert.ok(installInstance)
+    assert.equal(installInstance.disabled, true)
+    await act(async () => installInstance.click())
+    assert.deepEqual(installed, [])
+  } finally {
+    await host.unmount()
+  }
+})
+
+test('a missing source shows the specimen sample instead of waiting forever', async () => {
+  const item = entry('source-missing')
+  item.sourceAvailability = 'missing'
+  item.sourcePresent = false
+  const host = await mount(
+    createElement(Inspector, {
+      group: group(item),
+      entry: item,
+      statusSummary: null,
+      selectedEntryId: item.id,
+      onSelectEntry: () => {},
+      systemGroup: null,
+      busy: false,
+      specimen: { ...DEFAULT_SPECIMEN },
+      onSpecimenChange: () => {},
+      familyDetail: { familyKey: 'Liberation Sans', rating: null, comment: '' },
+      onFamilyRating: () => {},
+      onFamilyComment: () => {},
+      pane: 'details',
+      onPaneChange: () => {},
+      onInstall: () => {},
+      onInstallAs: () => {},
+      onReinstall: () => {},
+      onUninstall: () => {},
+      onDeactivate: () => {},
+      onActivate: () => {},
+      onReveal: () => {},
+      onUninstallSystem: () => {},
+      onDeactivateSystem: () => {},
+      onRevealSystem: () => {},
+      onForget: () => {},
+      onDeleteFiles: () => {},
+    }),
+  )
+  try {
+    const specimen = host.host.querySelector('[data-detail-specimen]')
+    assert.ok(specimen)
+    assert.equal(specimen.querySelector('[aria-label="Loading preview"]'), null)
+    assert.match(specimen.textContent ?? '', /The quick brown fox jumps over the lazy type/)
+  } finally {
+    await host.unmount()
+  }
+})
+
 test('compact tester keeps presets, sliders, instances, axes, features, and bake', async () => {
   previewPayload = {
     faces: [],

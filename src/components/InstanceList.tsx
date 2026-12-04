@@ -326,13 +326,15 @@ export function InstanceList({
                   return (
                     <button
                       type="button"
+                      disabled={instanceActions.busy}
                       className={cn(
-                        'inline-flex h-6 items-center rounded-full bg-[var(--segment-pill)] px-2 text-[12px] font-medium whitespace-nowrap text-[var(--segment-ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]',
+                        'inline-flex h-6 items-center rounded-full bg-[var(--segment-pill)] px-2 text-[12px] font-medium whitespace-nowrap text-[var(--segment-ink)] shadow-[0_1px_2px_rgba(0,0,0,0.06)] disabled:cursor-default disabled:opacity-40',
                         styleRowFocus,
                       )}
                       onClick={(event) => {
                         event.preventDefault()
                         event.stopPropagation()
+                        if (instanceActions.busy) return
                         primary.run()
                       }}
                     >
