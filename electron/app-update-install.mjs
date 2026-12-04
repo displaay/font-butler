@@ -1105,20 +1105,41 @@ function defaultAppUpdateArch() {
   return process.platform === 'darwin' ? process.arch : 'arm64'
 }
 
+function localJsonFeedHasOnlyGitHubUrls(text) {
+  try {
+    const doc = JSON.parse(String(text ?? ''))
+    const files = doc?.files
+    if (!files || typeof files !== 'object' || Array.isArray(files)) return false
+    let sawUrl = false
+    for (const bucket of Object.values(files)) {
+      if (!bucket || typeof bucket !== 'object') continue
+      for (const kind of ['zip', 'dmg']) {
+        const rawUrl = typeof bucket[kind]?.url === 'string' ? bucket[kind].url.trim() : ''
+        if (!rawUrl) continue
+        sawUrl = true
+        if (!rawUrl.startsWith(`${APP_UPDATE_GITHUB_RELEASES_URL}/download/`)) return false
+      }
+    }
+    return sawUrl
+  } catch {
+    return false
+  }
+}
+
 async function readLocalFeed(feedUrl, fetchImpl, arch = defaultAppUpdateArch()) {
   const jsonUrl = feedAssetUrl(feedUrl, APP_UPDATE_FEED_FILE)
   const feedOrigin = jsonUrl && !jsonUrl.startsWith('file:') ? new URL(feedUrl).origin : null
   if (jsonUrl) {
     try {
       const text = await readFeedFile(jsonUrl, fetchImpl, feedOrigin, 'Local update feed')
-      return {
-        kind: 'json',
-        feed: parseAppUpdateFeedJson(text, {
-          feedUrl,
-          feedOrigin,
-          allowedFeedOrigin: configuredFeedOrigin(feedUrl),
-          arch,
-        }),
+      const feed = parseAppUpdateFeedJson(text, {
+        feedUrl,
+        feedOrigin,
+        allowedFeedOrigin: configuredFeedOrigin(feedUrl),
+        arch,
+      })
+      if (feed.assets.length > 0 || !localJsonFeedHasOnlyGitHubUrls(text)) {
+        return { kind: 'json', feed }
       }
     } catch (error) {
       const missing = error?.code === 'ENOENT' || error?.httpStatus === 404

@@ -627,6 +627,17 @@ test('the publish check hashes the stapled DMG and zip and does not upload a DMG
     writeFileSync(jsonFeedPath, JSON.stringify(brokenJson))
     const jsonMismatch = await updateFeedFailures({ dmg, zip, feed })
     assert.deepEqual(jsonMismatch, [`latest-mac.json sha512 for ${dmgName} does not match the file on disk.`])
+
+    await rewriteMacUpdateFeed(releaseDir, { relativeUrls: true })
+    const relativeJson = JSON.parse(readFileSync(jsonFeedPath, 'utf8'))
+    assert.equal(relativeJson.files.arm64.zip.url, zipName)
+    assert.equal(relativeJson.files.arm64.dmg.url, dmgName)
+    assert.deepEqual(await updateFeedFailures({ dmg, zip, feed, testFeed: true }), [])
+    const nonTestRejectsRelative = await updateFeedFailures({ dmg, zip, feed, testFeed: false })
+    assert.equal(
+      nonTestRejectsRelative.some((msg) => msg.includes('must be a GitHub release asset URL')),
+      true,
+    )
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

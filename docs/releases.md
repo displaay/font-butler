@@ -69,7 +69,7 @@ Build a marked higher version without editing `package.json`. The pack script wr
 FONT_BUTLER_TEST_FEED_BUILD=1 FONT_BUTLER_TEST_VERSION=0.9.0 npm run release:mac
 ```
 
-Serve `latest-mac.yml` and `Font-Buttler-0.9.0-arm64.zip` from `release/` on loopback.
+Serve `latest-mac.json`, `latest-mac.yml`, and `Font-Buttler-0.9.0-arm64.zip` from `release/` on loopback. Marked test builds write relative filenames into `latest-mac.json` so the local server resolves them against `http://127.0.0.1:8765/`.
 
 ```bash
 cd release

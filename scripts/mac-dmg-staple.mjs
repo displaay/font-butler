@@ -33,6 +33,7 @@ export function buildStaticUpdateFeedJson({
   releaseDate,
   releaseNotes = null,
   files = [],
+  relativeUrls = false,
 }) {
   const normalizedVersion = String(version ?? '').trim().replace(/^v/i, '')
   const releaseTag = `v${normalizedVersion}`
@@ -47,7 +48,7 @@ export function buildStaticUpdateFeedJson({
     archMap[arch] ??= {}
     archMap[arch][kind] = {
       name,
-      url: `${downloadBase}/${name}`,
+      url: relativeUrls ? name : `${downloadBase}/${name}`,
       sha512: entry.sha512,
       size: entry.size,
     }
@@ -124,6 +125,7 @@ export async function rewriteMacUpdateFeed(releaseDir, options = {}) {
     releaseDate: doc.releaseDate,
     releaseNotes: options.releaseNotes ?? null,
     files: doc.files,
+    relativeUrls: Boolean(options.relativeUrls),
   })
   writeFileSync(path.join(releaseDir, APP_UPDATE_FEED_FILE), `${JSON.stringify(jsonFeed, null, 2)}\n`)
 }

@@ -11,7 +11,7 @@ import {
   readAppTestFeedMarker,
   resolveUpdateFeedUrl,
 } from '../electron/app-update-install.mjs'
-import { APP_UPDATE_FEED_FILE } from '../electron/app-update.mjs'
+import { APP_UPDATE_FEED_FILE, APP_UPDATE_GITHUB_RELEASES_URL } from '../electron/app-update.mjs'
 import { sha512Base64 } from './mac-dmg-staple.mjs'
 import {
   DEVELOPER_ID_IDENTITY,
@@ -177,6 +177,7 @@ export async function updateFeedFailures({
   zip,
   feed,
   feedJson = path.join(path.dirname(feed), APP_UPDATE_FEED_FILE),
+  testFeed = false,
 }) {
   const feedName = path.basename(feed)
   if (!existsSync(feed)) return [`${feedName} is missing, so the update feed cannot be checked.`]
@@ -243,6 +244,12 @@ export async function updateFeedFailures({
     if (!entry || entry.name !== name) {
       failures.push(`${feedJsonName} has no ${kind} entry for ${name}.`)
       continue
+    }
+    const entryUrl = typeof entry.url === 'string' ? entry.url.trim() : ''
+    if (!entryUrl) {
+      failures.push(`${feedJsonName} ${kind} entry for ${name} is missing a url.`)
+    } else if (!testFeed && !entryUrl.startsWith(`${APP_UPDATE_GITHUB_RELEASES_URL}/download/`)) {
+      failures.push(`${feedJsonName} ${kind} url for ${name} must be a GitHub release asset URL.`)
     }
     if (!existsSync(file)) continue
     const sha512 = diskHashes[name] ?? (await sha512Base64(file))
@@ -808,7 +815,13 @@ export async function assertNotarizedMacRelease(
   }
   const feedFailures =
     existsSync(files.dmg) && existsSync(files.zip) && existsSync(files.feed)
-      ? await updateFeedFailures({ dmg: files.dmg, zip: files.zip, feed: files.feed, feedJson: files.feedJson })
+      ? await updateFeedFailures({
+          dmg: files.dmg,
+          zip: files.zip,
+          feed: files.feed,
+          feedJson: files.feedJson,
+          testFeed,
+        })
       : []
   if (process.platform !== 'darwin') {
     return [

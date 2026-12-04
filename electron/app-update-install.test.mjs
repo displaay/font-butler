@@ -2489,3 +2489,92 @@ test('createMainAppUpdateChecker and selectInstallEntryFromFeed support explicit
   )
 })
 
+test('local loopback feed resolves relative asset URLs from test-build latest-mac.json and falls back to yml when unmarked json uses github URLs', async () => {
+  const version = '0.9.4'
+  const zipBytes = Buffer.from('local-relative-zip')
+  const dmgBytes = Buffer.from('local-relative-dmg')
+  const zipName = macArm64ArchiveName(version, 'zip')
+  const dmgName = macArm64ArchiveName(version, 'dmg')
+  const ymlDoc = yml(version, [
+    { name: dmgName, sha512: sha512(dmgBytes), size: dmgBytes.length },
+    { name: zipName, sha512: sha512(zipBytes), size: zipBytes.length },
+  ])
+  const relativeManifest = JSON.stringify({
+    version,
+    releaseNotes: 'Relative local test feed',
+    files: {
+      arm64: {
+        zip: { name: zipName, url: zipName, sha512: sha512(zipBytes), size: zipBytes.length },
+        dmg: { name: dmgName, url: dmgName, sha512: sha512(dmgBytes), size: dmgBytes.length },
+      },
+    },
+  })
+  const feedBase = 'http://127.0.0.1:8765/'
+  const checker = createMainAppUpdateChecker({
+    currentVersion: '0.4.3',
+    env: { [APP_UPDATE_FEED_ENV]: feedBase },
+    probeRuntime: () => signedRuntime({ testFeedBuild: true }),
+    arch: 'arm64',
+    fetch: async (url) => {
+      if (url === `${feedBase}latest-mac.json`) return httpResponse({ body: relativeManifest })
+      throw new Error(`unexpected ${url}`)
+    },
+  })
+  const checkResult = await checker.check({ now: 300 })
+  assert.equal(checkResult.updateAvailable, true)
+  assert.equal(checkResult.preferredAsset?.url, `${feedBase}${dmgName}`)
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'font-butler-local-rel-'))
+  const swaps = []
+  const installer = createArm64Installer({
+    currentVersion: '0.4.3',
+    env: { [APP_UPDATE_FEED_ENV]: feedBase },
+    probeRuntime: () => signedRuntime({ testFeedBuild: true }),
+    makeTempDir: () => dir,
+    removeTemp: (target) => rmSync(target, { recursive: true, force: true }),
+    unzip: async (_zip, dest) => {
+      writeUpdateApp(dest, version)
+      await writeUpdatePackageJson(dest, { name: 'font-butler', version, fontButlerTestFeed: true })
+    },
+    verifyDownloadedApp: async () => ({ ok: true }),
+    spawnSwap: (swap) => swaps.push(swap),
+    quit: () => {},
+    pid: 19,
+    fetch: async (url) => {
+      if (url === `${feedBase}latest-mac.json`) return httpResponse({ body: relativeManifest })
+      if (url === `${feedBase}${zipName}`) {
+        return httpResponse({ body: zipBytes, contentLength: zipBytes.length })
+      }
+      throw new Error(`unexpected ${url}`)
+    },
+  })
+  try {
+    const installResult = await installer.start()
+    assert.equal(installResult.ok, true, installResult.error)
+    assert.equal(installResult.mode, 'inplace')
+    assert.equal(swaps.length, 1)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+
+  // Unmarked release directory served on loopback has GitHub URLs in latest-mac.json -> falls back to latest-mac.yml
+  const githubManifest = feedJsonText(version, [
+    { name: dmgName, sha512: sha512(dmgBytes), size: dmgBytes.length },
+    { name: zipName, sha512: sha512(zipBytes), size: zipBytes.length },
+  ])
+  const ymlFallbackChecker = createMainAppUpdateChecker({
+    currentVersion: '0.4.3',
+    env: { [APP_UPDATE_FEED_ENV]: feedBase },
+    probeRuntime: () => signedRuntime({ testFeedBuild: true }),
+    arch: 'arm64',
+    fetch: async (url) => {
+      if (url === `${feedBase}latest-mac.json`) return httpResponse({ body: githubManifest })
+      if (url === `${feedBase}latest-mac.yml`) return httpResponse({ body: ymlDoc })
+      throw new Error(`unexpected ${url}`)
+    },
+  })
+  const fallbackStatus = await ymlFallbackChecker.check({ now: 400 })
+  assert.equal(fallbackStatus.updateAvailable, true)
+  assert.equal(fallbackStatus.preferredAsset?.url, `${feedBase}${dmgName}`)
+})
+
