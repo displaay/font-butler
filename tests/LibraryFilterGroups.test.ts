@@ -411,7 +411,7 @@ function storedGroupIds(): string[] {
   return parsed.map((group) => `${group.id}:${group.visible ? 'shown' : 'hidden'}`)
 }
 
-function dispatchDrag(target: Element, type: string, clientY = 0, clientX = 12) {
+function dispatchDrag(target: EventTarget, type: string, clientY = 0, clientX = 12) {
   const event = new dom.DragEvent(type, {
     bubbles: true,
     cancelable: true,
@@ -698,7 +698,7 @@ test('filter groups sit inside the sidebar column', async () => {
   })
 })
 
-test('a drop that stays inside the sidebar column does not remove the group', async () => {
+test('a drop inside the column, or a drag cancelled outside it, does not remove the group', async () => {
   localStorage.removeItem(LIBRARY_FILTER_GROUPS_KEY)
   const host = document.createElement('div')
   document.body.append(host)
@@ -716,12 +716,21 @@ test('a drop that stays inside the sidebar column does not remove the group', as
 
   await React.act(async () => {
     dispatchDrag(typeHeading, 'dragstart')
+    dispatchDrag(window, 'drop', 0, 240)
     dispatchDrag(typeHeading, 'dragend', 0, 240)
   })
   assert.deepEqual(groupOrder(), initial)
   assert.equal(localStorage.getItem(LIBRARY_FILTER_GROUPS_KEY), null)
   assert.deepEqual(pressedFilters(), ['Filter installed'])
   assert.equal(document.querySelector('[data-dragging="true"]'), null)
+
+  await React.act(async () => {
+    dispatchDrag(typeHeading, 'dragstart')
+    dispatchDrag(typeHeading, 'dragend', 40, 480)
+  })
+  assert.deepEqual(groupOrder(), initial)
+  assert.equal(localStorage.getItem(LIBRARY_FILTER_GROUPS_KEY), null)
+  assert.deepEqual(pressedFilters(), ['Filter installed'])
 
   await React.act(async () => {
     dispatchDrag(statusHeading, 'dragstart')
@@ -806,6 +815,7 @@ test('dragging a filter group outside the sidebar column removes it', async () =
   await React.act(async () => {
     dispatchDrag(statusHeading, 'dragstart')
     dispatchDrag(stubGroupRect('type', 120, 80), 'dragover', 20)
+    dispatchDrag(window, 'drop', 40, 241)
     dispatchDrag(statusHeading, 'dragend', 40, 241)
   })
   assert.equal(document.querySelector('[data-drop-line]'), null)
