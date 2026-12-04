@@ -1,11 +1,24 @@
-export const APP_UPDATE_GITHUB_OWNER = 'displaay'
-export const APP_UPDATE_GITHUB_REPO = 'font-butler'
-export const APP_UPDATE_GITHUB_RELEASES_URL = `https://github.com/${APP_UPDATE_GITHUB_OWNER}/${APP_UPDATE_GITHUB_REPO}/releases`
-export const APP_UPDATE_GITHUB_LATEST_API = `https://api.github.com/repos/${APP_UPDATE_GITHUB_OWNER}/${APP_UPDATE_GITHUB_REPO}/releases/latest`
+import {
+  APP_UPDATE_FEED_FILE,
+  APP_UPDATE_FEED_URL,
+  APP_UPDATE_GITHUB_OWNER,
+  APP_UPDATE_GITHUB_REPO,
+  APP_UPDATE_GITHUB_RELEASES_URL,
+  RETAIL_EULA_EXTERNAL_URL,
+  appUpdateRowLabel,
+  isAllowedAppUpdateUrl,
+} from '../electron/app-update.mjs'
 
-/** Read-only token for private repos until Releases are public. */
-export const APP_UPDATE_GITHUB_TOKEN_ENV = 'FONT_BUTLER_GITHUB_TOKEN'
-export const APP_UPDATE_GITHUB_TOKEN_FALLBACK_ENV = 'GITHUB_TOKEN'
+export {
+  APP_UPDATE_FEED_FILE,
+  APP_UPDATE_FEED_URL,
+  APP_UPDATE_GITHUB_OWNER,
+  APP_UPDATE_GITHUB_REPO,
+  APP_UPDATE_GITHUB_RELEASES_URL,
+  RETAIL_EULA_EXTERNAL_URL,
+  appUpdateRowLabel,
+  isAllowedAppUpdateUrl,
+}
 
 /** Auto-download / auto-install stay off until Apple signing and notarization land. */
 export const APP_UPDATE_AUTO_INSTALL = 'parked' as const
@@ -106,23 +119,6 @@ export function compareVersions(a: string, b: string): number {
 
 export function isNewerVersion(latest: string, current: string): boolean {
   return compareVersions(latest, current) > 0
-}
-
-/** Pinned Displaay EULA page opened from the retail sync consent dialog. Keep in sync with `RETAIL_EULA_URL`. */
-export const RETAIL_EULA_EXTERNAL_URL = 'https://displaay.net/help/licenses#read-full-terms'
-
-export function isAllowedAppUpdateUrl(url: string): boolean {
-  let parsed: URL
-  try {
-    parsed = new URL(url)
-  } catch {
-    return false
-  }
-  if (parsed.protocol !== 'https:') return false
-  if (url === RETAIL_EULA_EXTERNAL_URL) return true
-  if (parsed.hostname !== 'github.com') return false
-  const prefix = `/${APP_UPDATE_GITHUB_OWNER}/${APP_UPDATE_GITHUB_REPO}`
-  return parsed.pathname === prefix || parsed.pathname.startsWith(`${prefix}/`)
 }
 
 export function sanitizeAppUpdateUrl(url: string | null | undefined): string | null {
@@ -232,11 +228,6 @@ export function parseGithubRelease(
     autoInstall: APP_UPDATE_AUTO_INSTALL,
     checkedAt: options.now ?? Date.now(),
   }
-}
-
-export function appUpdateRowLabel(status: Pick<AppUpdateStatus, 'updateAvailable' | 'latestVersion'>): string {
-  if (!status.updateAvailable || !status.latestVersion) return ''
-  return `Cuttler ${status.latestVersion}`
 }
 
 /**

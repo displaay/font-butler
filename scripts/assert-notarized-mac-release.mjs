@@ -11,6 +11,7 @@ import {
   readAppTestFeedMarker,
   resolveUpdateFeedUrl,
 } from '../electron/app-update-install.mjs'
+import { APP_UPDATE_FEED_FILE } from '../electron/app-update.mjs'
 import { sha512Base64 } from './mac-dmg-staple.mjs'
 import {
   DEVELOPER_ID_IDENTITY,
@@ -126,6 +127,7 @@ export function macReleaseAssetNames(version, { testFeed = false } = {}) {
       cuttlerDmg: `${cuttlerStem}.dmg`,
       cuttlerZip: `${cuttlerStem}.zip`,
       feed: 'latest-mac.yml',
+      feedJson: APP_UPDATE_FEED_FILE,
       appRelative: path.join('mac-arm64', `${TEST_FEED_PRODUCT_NAME}.app`),
       zipAppBundle: `${TEST_FEED_PRODUCT_NAME}.app`,
       dmgAppBundle: `${TEST_FEED_PRODUCT_NAME}.app`,
@@ -139,6 +141,7 @@ export function macReleaseAssetNames(version, { testFeed = false } = {}) {
     cuttlerDmg: `${cuttlerStem}.dmg`,
     cuttlerZip: `${cuttlerStem}.zip`,
     feed: 'latest-mac.yml',
+    feedJson: APP_UPDATE_FEED_FILE,
     appRelative: path.join('mac-arm64', 'Cuttler.app'),
     /** Bundle name inside the published update zip (0.3.x clients require this). */
     zipAppBundle: 'Font Buttler.app',
@@ -165,11 +168,16 @@ export function releaseAssetVersion(packageVersion, env = process.env) {
 }
 
 /**
- * Compare latest-mac.yml to the DMG and zip now on disk. Stapling changes the
- * DMG bytes after electron-builder hashed them, so a feed that still has the
- * pre-staple sha512 or size must fail the publish.
+ * Compare latest-mac.yml and latest-mac.json to the DMG and zip now on disk.
+ * Stapling changes the DMG bytes after electron-builder hashed them, so a feed
+ * that still has the pre-staple sha512 or size must fail the publish.
  */
-export async function updateFeedFailures({ dmg, zip, feed }) {
+export async function updateFeedFailures({
+  dmg,
+  zip,
+  feed,
+  feedJson = path.join(path.dirname(feed), APP_UPDATE_FEED_FILE),
+}) {
   const feedName = path.basename(feed)
   if (!existsSync(feed)) return [`${feedName} is missing, so the update feed cannot be checked.`]
   let doc
@@ -182,6 +190,8 @@ export async function updateFeedFailures({ dmg, zip, feed }) {
   const failures = []
   const zipName = path.basename(zip)
   const dmgName = path.basename(dmg)
+  const diskHashes = {}
+  const diskSizes = {}
   for (const name of [zipName, dmgName]) {
     const file = name === zipName ? zip : dmg
     const entry = doc.files.find((item) => item && path.basename(String(item.url ?? '')) === name)
@@ -195,13 +205,50 @@ export async function updateFeedFailures({ dmg, zip, feed }) {
     }
     const sha512 = await sha512Base64(file)
     const size = statSync(file).size
+    diskHashes[name] = sha512
+    diskSizes[name] = size
     if (entry.sha512 !== sha512) failures.push(`${feedName} sha512 for ${name} does not match the file on disk.`)
     if (entry.size !== size) failures.push(`${feedName} size for ${name} does not match the file on disk.`)
   }
   if (path.basename(String(doc.path ?? '')) !== zipName) {
     failures.push(`${feedName} path must be ${zipName}.`)
-  } else if (existsSync(zip) && doc.sha512 !== (await sha512Base64(zip))) {
+  } else if (existsSync(zip) && doc.sha512 !== (diskHashes[zipName] ?? (await sha512Base64(zip)))) {
     failures.push(`${feedName} sha512 does not match ${zipName}.`)
+  }
+
+  const feedJsonName = path.basename(feedJson)
+  if (!existsSync(feedJson)) {
+    failures.push(`${feedJsonName} is missing, so the static update feed cannot be checked.`)
+    return failures
+  }
+  let jsonDoc
+  try {
+    jsonDoc = JSON.parse(readFileSync(feedJson, 'utf8'))
+  } catch {
+    failures.push(`Could not read ${feedJsonName}.`)
+    return failures
+  }
+  if (!jsonDoc || typeof jsonDoc !== 'object' || !jsonDoc.files?.arm64) {
+    failures.push(`${feedJsonName} has no files.arm64 entries.`)
+    return failures
+  }
+  if (String(jsonDoc.version ?? '').trim() !== String(doc.version ?? '').trim()) {
+    failures.push(`${feedJsonName} version does not match ${feedName}.`)
+  }
+  for (const [kind, name, file] of [
+    ['zip', zipName, zip],
+    ['dmg', dmgName, dmg],
+  ]) {
+    const entry = jsonDoc.files.arm64[kind]
+    if (!entry || entry.name !== name) {
+      failures.push(`${feedJsonName} has no ${kind} entry for ${name}.`)
+      continue
+    }
+    if (!existsSync(file)) continue
+    const sha512 = diskHashes[name] ?? (await sha512Base64(file))
+    const size = diskSizes[name] ?? statSync(file).size
+    if (entry.sha512 !== sha512) failures.push(`${feedJsonName} sha512 for ${name} does not match the file on disk.`)
+    if (entry.size !== size) failures.push(`${feedJsonName} size for ${name} does not match the file on disk.`)
   }
   return failures
 }
@@ -227,6 +274,7 @@ export function prepareMacPublish(root, version, { testFeed = false } = {}) {
   const zip = path.join(releaseDir, expected.zip)
   const zipBlockmap = path.join(releaseDir, expected.zipBlockmap)
   const feed = path.join(releaseDir, expected.feed)
+  const feedJson = path.join(releaseDir, expected.feedJson)
   const app = path.join(releaseDir, expected.appRelative)
   const failures = unexpected.map(
     (name) =>
@@ -237,15 +285,16 @@ export function prepareMacPublish(root, version, { testFeed = false } = {}) {
     [zip, expected.zip],
     [zipBlockmap, expected.zipBlockmap],
     [feed, expected.feed],
+    [feedJson, expected.feedJson],
     [app, expected.appRelative],
   ]
   for (const [file, label] of required) {
     if (!existsSync(file)) failures.push(`Missing release/${label} for version ${version}.`)
   }
-  const upload = (failures.length ? [] : [dmg, zip, zipBlockmap, feed]).filter(
+  const upload = (failures.length ? [] : [dmg, zip, zipBlockmap, feed, feedJson]).filter(
     (file) => !path.basename(file).endsWith('.dmg.blockmap'),
   )
-  return { expected, unexpected, failures, dmg, zip, zipBlockmap, feed, app, upload }
+  return { expected, unexpected, failures, dmg, zip, zipBlockmap, feed, feedJson, app, upload }
 }
 
 function attachDmg(dmg) {
@@ -417,7 +466,7 @@ async function importReader() {
     const archive = raw.readFileSync(asarPath)
     const dir = mkdtempSync(path.join(tmpdir(), 'font-butler-marker-'))
     try {
-      for (const name of ['electron/raw-fs.mjs', 'electron/app-update-install.mjs']) {
+      for (const name of ['electron/raw-fs.mjs', 'electron/app-update.mjs', 'electron/app-update-install.mjs']) {
         const bytes = headerEntry(archive, name)
         if (!bytes) throw new Error('missing ' + name)
         const dest = path.join(dir, name)
@@ -759,7 +808,7 @@ export async function assertNotarizedMacRelease(
   }
   const feedFailures =
     existsSync(files.dmg) && existsSync(files.zip) && existsSync(files.feed)
-      ? await updateFeedFailures({ dmg: files.dmg, zip: files.zip, feed: files.feed })
+      ? await updateFeedFailures({ dmg: files.dmg, zip: files.zip, feed: files.feed, feedJson: files.feedJson })
       : []
   if (process.platform !== 'darwin') {
     return [

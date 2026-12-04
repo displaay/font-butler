@@ -37,6 +37,24 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { rawFs } from './raw-fs.mjs'
+import {
+  APP_UPDATE_FEED_FILE,
+  APP_UPDATE_FEED_URL,
+  APP_UPDATE_GITHUB_OWNER,
+  APP_UPDATE_GITHUB_REPO,
+  APP_UPDATE_GITHUB_RELEASES_URL,
+  configuredFeedOrigin,
+  formatAppUpdateErrorMessage,
+  formatAppUpdateLogEntry,
+  isAllowedAppUpdateUrl,
+  urlHostname,
+} from './app-update.mjs'
+
+export { APP_UPDATE_FEED_FILE, APP_UPDATE_FEED_URL }
+export const APP_UPDATE_AUTO_INSTALL = 'parked'
+export const APP_UPDATE_CACHE_MS = 60 * 60 * 1000
+export const APP_UPDATE_FETCH_TIMEOUT_MS = 4000
+export const APP_UPDATE_NOTES_LIMIT = 32 * 1024
 
 export const DEVELOPER_ID_TEAM = 'A7WWML89LQ'
 export const APP_UPDATE_FEED_ENV = 'FONT_BUTLER_UPDATE_FEED_URL'
@@ -59,9 +77,8 @@ export function isFontButlerAppBundle(appPath) {
     name === TEST_FEED_APP_BUNDLE
   )
 }
-export const GITHUB_OWNER = 'displaay'
-export const GITHUB_REPO = 'font-butler'
-export const GITHUB_LATEST_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`
+export const GITHUB_OWNER = APP_UPDATE_GITHUB_OWNER
+export const GITHUB_REPO = APP_UPDATE_GITHUB_REPO
 export const MAX_UPDATE_BYTES = 1024 * 1024 * 1024
 export const MAX_REDIRECTS = 5
 
@@ -359,10 +376,13 @@ function githubRepoUrl(parsed) {
 }
 
 /**
- * Hop 0 is the URL we chose (this repo, or the local feed origin).
+ * Hop 0 is the URL we chose (this repo, the configured feed origin, or the local feed origin).
  * Later hops may be that same place or a GitHub release-asset host.
  */
-export function isAllowedUpdateRequest(url, { hop = 0, feedOrigin = null } = {}) {
+export function isAllowedUpdateRequest(
+  url,
+  { hop = 0, feedOrigin = null, allowedFeedOrigin = configuredFeedOrigin() } = {},
+) {
   let parsed
   try {
     parsed = new URL(url)
@@ -374,16 +394,24 @@ export function isAllowedUpdateRequest(url, { hop = 0, feedOrigin = null } = {})
     return parsed.origin === feedOrigin && (parsed.protocol === 'http:' || parsed.protocol === 'https:')
   }
   if (parsed.protocol !== 'https:') return false
-  if (hop === 0) return githubRepoUrl(parsed)
+  const matchesConfiguredOrigin = Boolean(allowedFeedOrigin && parsed.origin === allowedFeedOrigin)
+  if (hop === 0) return githubRepoUrl(parsed) || matchesConfiguredOrigin
   if (GITHUB_RELEASE_ASSET_HOSTS.has(parsed.hostname)) return true
   if (parsed.hostname === 'github.com') return githubRepoUrl(parsed)
-  return false
+  return matchesConfiguredOrigin
 }
 
 export function updateDownloadHeaders() {
   return {
     Accept: 'application/octet-stream',
     'User-Agent': 'Font-Butler',
+  }
+}
+
+export function updateFeedHeaders(version = '') {
+  return {
+    Accept: 'application/json',
+    'User-Agent': version ? `Cuttler/${version}` : 'Cuttler',
   }
 }
 
@@ -526,6 +554,14 @@ function readAsarPackageJson(appPath) {
   }
 }
 
+function attachRequestContext(error, url) {
+  const base = error instanceof Error ? error : new Error(String(error ?? 'Update request failed'))
+  if (url && !base.updateUrl) base.updateUrl = url
+  const host = urlHostname(url)
+  if (host && !base.updateHost) base.updateHost = host
+  return base
+}
+
 export function nodeManualFetch(url, init = {}) {
   return new Promise((resolve, reject) => {
     let parsed
@@ -539,8 +575,27 @@ export function nodeManualFetch(url, init = {}) {
       reject(new Error('Unsupported update URL'))
       return
     }
+    if (init.signal?.aborted) {
+      const aborted = attachRequestContext(new Error('Update request timed out.'), parsed.href)
+      aborted.code = 'ETIMEDOUT'
+      reject(aborted)
+      return
+    }
     const lib = parsed.protocol === 'http:' ? http : https
-    const req = lib.request(
+    const timeoutMs =
+      typeof init.timeoutMs === 'number' && init.timeoutMs > 0 ? init.timeoutMs : 120_000
+    let req = null
+    let settled = false
+    const onAbort = () => {
+      const aborted = attachRequestContext(new Error('Update request timed out.'), parsed.href)
+      aborted.code = 'ETIMEDOUT'
+      req?.destroy(aborted)
+    }
+    const cleanup = () => {
+      init.signal?.removeEventListener?.('abort', onAbort)
+    }
+    init.signal?.addEventListener?.('abort', onAbort, { once: true })
+    req = lib.request(
       parsed,
       { method: 'GET', headers: init.headers ?? updateDownloadHeaders() },
       (res) => {
@@ -552,18 +607,31 @@ export function nodeManualFetch(url, init = {}) {
             return value ?? null
           },
         }
+        res.on('close', cleanup)
         if (status >= 300 && status < 400) {
           res.resume()
+          settled = true
+          cleanup()
           resolve({ status, ok: false, headers, stream: null })
           return
         }
+        settled = true
         resolve({ status, ok: status >= 200 && status < 300, headers, stream: res })
       },
     )
-    req.on('error', reject)
+    req.on('error', (error) => {
+      cleanup()
+      if (settled) return
+      settled = true
+      reject(attachRequestContext(error, parsed.href))
+    })
     req.on('socket', (socket) => {
-      socket.setTimeout(120_000)
-      socket.on('timeout', () => req.destroy(new Error('The update download timed out.')))
+      socket.setTimeout(timeoutMs)
+      socket.on('timeout', () => {
+        const timedOut = attachRequestContext(new Error('The update request timed out.'), parsed.href)
+        timedOut.code = 'ETIMEDOUT'
+        req.destroy(timedOut)
+      })
     })
     req.end()
   })
@@ -579,19 +647,39 @@ async function readResponseText(response) {
   if (typeof response.arrayBuffer === 'function') {
     return Buffer.from(await response.arrayBuffer()).toString('utf8')
   }
+  if (typeof response.json === 'function') {
+    return JSON.stringify(await response.json())
+  }
   throw new Error('Update response had no body')
 }
 
-export async function fetchChecked(url, { fetch: fetchImpl, feedOrigin = null, headers }) {
+export async function fetchChecked(
+  url,
+  {
+    fetch: fetchImpl,
+    feedOrigin = null,
+    allowedFeedOrigin = configuredFeedOrigin(),
+    headers,
+    timeoutMs,
+    signal,
+  },
+) {
   let current = url
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-    if (!isAllowedUpdateRequest(current, { hop, feedOrigin })) {
+    if (!isAllowedUpdateRequest(current, { hop, feedOrigin, allowedFeedOrigin })) {
       throw new Error('Blocked update URL')
     }
-    const response = await fetchImpl(current, {
-      redirect: 'manual',
-      headers: headers ?? updateDownloadHeaders(),
-    })
+    let response
+    try {
+      response = await fetchImpl(current, {
+        redirect: 'manual',
+        headers: headers ?? updateDownloadHeaders(),
+        ...(typeof timeoutMs === 'number' ? { timeoutMs } : {}),
+        ...(signal ? { signal } : {}),
+      })
+    } catch (error) {
+      throw attachRequestContext(error, current)
+    }
     const locationHeader = response.headers?.get?.('location') ?? response.headers?.get?.('Location')
     if (response.status >= 300 && response.status < 400) {
       if (!locationHeader) throw new Error('Update redirect had no Location')
@@ -707,6 +795,7 @@ export async function downloadVerifiedFile({
   expectedSize,
   fetch: fetchImpl,
   feedOrigin = null,
+  allowedFeedOrigin = configuredFeedOrigin(),
   onProgress,
 }) {
   if (!expectedSha512 || typeof expectedSize !== 'number' || expectedSize <= 0 || expectedSize > MAX_UPDATE_BYTES) {
@@ -717,14 +806,14 @@ export async function downloadVerifiedFile({
   }
   let verified = false
   try {
-    const { response } = await fetchChecked(url, { fetch: fetchImpl, feedOrigin })
+    const { response } = await fetchChecked(url, { fetch: fetchImpl, feedOrigin, allowedFeedOrigin })
     if (!response.ok) throw new Error(`Update download failed (HTTP ${response.status}).`)
     const rawLength = response.headers?.get?.('content-length')
     if (rawLength != null && rawLength !== '') {
       const declared = Number(rawLength)
       if (!Number.isFinite(declared) || declared !== expectedSize) {
         response.stream?.resume?.()
-        throw new Error('Update download size does not match latest-mac.yml.')
+        throw new Error('Update download size does not match the update feed.')
       }
     }
     const written = await writeVerifiedBody(response, dest, expectedSize, onProgress)
@@ -966,9 +1055,22 @@ rm -f ${script}
 `
 }
 
-function releaseAssetUrl(asset) {
-  const url = String(asset?.url ?? asset?.browser_download_url ?? '').trim()
-  return url || null
+export async function withTimeout(promise, timeoutMs, timeoutUrl = APP_UPDATE_FEED_URL) {
+  let timer
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          const error = attachRequestContext(new Error('Update check timed out.'), timeoutUrl)
+          error.code = 'ETIMEDOUT'
+          reject(error)
+        }, timeoutMs)
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
 }
 
 export async function loadUpdateFeed(feedUrl, fetchImpl) {
@@ -976,60 +1078,407 @@ export async function loadUpdateFeed(feedUrl, fetchImpl) {
   return statusPiecesFromFeed(text, feedUrl)
 }
 
-async function readFeedYml(feedUrl, fetchImpl) {
-  const ymlUrl = feedAssetUrl(feedUrl, 'latest-mac.yml')
-  if (!ymlUrl) throw new Error('Local update feed URL is not usable.')
-  if (ymlUrl.startsWith('file:')) {
-    return fs.readFileSync(fileURLToPath(ymlUrl), 'utf8')
+async function readFeedFile(fileUrl, fetchImpl, feedOrigin, label) {
+  if (fileUrl.startsWith('file:')) {
+    return fs.readFileSync(fileURLToPath(fileUrl), 'utf8')
   }
-  const feedOrigin = new URL(feedUrl).origin
-  const { response } = await fetchChecked(ymlUrl, { fetch: fetchImpl, feedOrigin })
-  if (!response.ok) throw new Error(`Local update feed returned HTTP ${response.status}.`)
+  const { response } = await fetchChecked(fileUrl, { fetch: fetchImpl, feedOrigin })
+  if (!response.ok) {
+    const error = attachRequestContext(
+      new Error(`${label} returned HTTP ${response.status}.`),
+      fileUrl,
+    )
+    error.httpStatus = response.status
+    throw error
+  }
   return readResponseText(response)
 }
 
-async function readGithubRelease(fetchImpl) {
-  const response = await fetchImpl(GITHUB_LATEST_API, {
-    redirect: 'manual',
-    headers: {
-      Accept: 'application/vnd.github+json',
-      'User-Agent': 'Font-Butler',
-      'X-GitHub-Api-Version': '2022-11-28',
+async function readFeedYml(feedUrl, fetchImpl) {
+  const ymlUrl = feedAssetUrl(feedUrl, 'latest-mac.yml')
+  if (!ymlUrl) throw new Error('Local update feed URL is not usable.')
+  const feedOrigin = ymlUrl.startsWith('file:') ? null : new URL(feedUrl).origin
+  return readFeedFile(ymlUrl, fetchImpl, feedOrigin, 'Local update feed')
+}
+
+function defaultAppUpdateArch() {
+  return process.platform === 'darwin' ? process.arch : 'arm64'
+}
+
+async function readLocalFeed(feedUrl, fetchImpl, arch = defaultAppUpdateArch()) {
+  const jsonUrl = feedAssetUrl(feedUrl, APP_UPDATE_FEED_FILE)
+  const feedOrigin = jsonUrl && !jsonUrl.startsWith('file:') ? new URL(feedUrl).origin : null
+  if (jsonUrl) {
+    try {
+      const text = await readFeedFile(jsonUrl, fetchImpl, feedOrigin, 'Local update feed')
+      return {
+        kind: 'json',
+        feed: parseAppUpdateFeedJson(text, {
+          feedUrl,
+          feedOrigin,
+          allowedFeedOrigin: configuredFeedOrigin(feedUrl),
+          arch,
+        }),
+      }
+    } catch (error) {
+      const missing = error?.code === 'ENOENT' || error?.httpStatus === 404
+      if (!missing) throw error
+    }
+  }
+  const ymlText = await readFeedYml(feedUrl, fetchImpl)
+  return { kind: 'yml', text: ymlText, doc: parseLatestMacYml(ymlText) }
+}
+
+function resolveFeedEntryUrl(rawUrl, feedUrl, { feedOrigin = null, allowedFeedOrigin = configuredFeedOrigin() } = {}) {
+  const raw = String(rawUrl ?? '').trim()
+  if (!raw) return null
+  if (feedUrl && feedUrl.startsWith('file:')) {
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)) return null
+    return feedAssetUrl(feedUrl, raw)
+  }
+  let resolved
+  try {
+    resolved = new URL(raw, feedUrl || APP_UPDATE_FEED_URL).href
+  } catch {
+    return null
+  }
+  if (!isAllowedUpdateRequest(resolved, { hop: 0, feedOrigin, allowedFeedOrigin })) return null
+  return resolved
+}
+
+function parseManifestAsset(
+  item,
+  { arch, kind, feedUrl, feedOrigin, allowedFeedOrigin },
+) {
+  if (!item || typeof item !== 'object') return null
+  const url = resolveFeedEntryUrl(item.url, feedUrl, { feedOrigin, allowedFeedOrigin })
+  const sha512 = typeof item.sha512 === 'string' ? item.sha512.trim() : ''
+  const size = typeof item.size === 'number' && Number.isFinite(item.size) && item.size > 0 ? item.size : null
+  if (!url || !sha512 || size == null) return null
+  let name = typeof item.name === 'string' ? item.name.trim() : ''
+  if (!name) {
+    try {
+      name = feedEntryName(new URL(url).pathname) ?? ''
+    } catch {
+      name = ''
+    }
+  }
+  if (!name) return null
+  return { arch, kind, name, url, sha512, size }
+}
+
+export function parseAppUpdateFeedJson(
+  text,
+  {
+    feedUrl = APP_UPDATE_FEED_URL,
+    feedOrigin = null,
+    allowedFeedOrigin = configuredFeedOrigin(feedUrl),
+    arch = defaultAppUpdateArch(),
+  } = {},
+) {
+  let doc
+  try {
+    doc = JSON.parse(String(text ?? ''))
+  } catch {
+    throw new Error('Update feed is not valid JSON.')
+  }
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
+    throw new Error('Update feed must be a JSON object.')
+  }
+  const version = normalizeReleaseVersion(doc.version)
+  if (!version) throw new Error('Update feed has no version.')
+  const filesInput = doc.files
+  if (!filesInput || typeof filesInput !== 'object' || Array.isArray(filesInput)) {
+    throw new Error('Update feed has no files map.')
+  }
+
+  const byArch = {}
+  const assets = []
+  const archKeys = Object.keys(filesInput)
+  const orderedArches = [
+    ...(arch && Object.prototype.hasOwnProperty.call(filesInput, arch) ? [arch] : []),
+    ...(arch !== 'universal' && Object.prototype.hasOwnProperty.call(filesInput, 'universal') ? ['universal'] : []),
+    ...archKeys.filter((key) => key !== arch && key !== 'universal'),
+  ]
+
+  for (const key of orderedArches) {
+    const bucket = filesInput[key]
+    if (!bucket || typeof bucket !== 'object' || Array.isArray(bucket)) continue
+    const zip = parseManifestAsset(bucket.zip, {
+      arch: key,
+      kind: 'zip',
+      feedUrl,
+      feedOrigin,
+      allowedFeedOrigin,
+    })
+    const dmg = parseManifestAsset(bucket.dmg, {
+      arch: key,
+      kind: 'dmg',
+      feedUrl,
+      feedOrigin,
+      allowedFeedOrigin,
+    })
+    if (!zip && !dmg) continue
+    byArch[key] = { ...(zip ? { zip } : {}), ...(dmg ? { dmg } : {}) }
+    if (dmg) assets.push({ name: dmg.name, url: dmg.url, size: dmg.size })
+    if (zip) assets.push({ name: zip.name, url: zip.url, size: zip.size })
+  }
+
+  const archBucket = (arch && byArch[arch]) || byArch.universal || null
+  const preferred = archBucket?.dmg ?? archBucket?.zip ?? assets[0] ?? null
+  const preferredAsset = preferred ? { name: preferred.name, url: preferred.url, size: preferred.size } : null
+
+  const rawHtmlUrl = typeof doc.htmlUrl === 'string' ? doc.htmlUrl.trim() : ''
+  const htmlUrl =
+    rawHtmlUrl && isAllowedAppUpdateUrl(rawHtmlUrl, feedUrl)
+      ? rawHtmlUrl
+      : APP_UPDATE_GITHUB_RELEASES_URL
+  const releaseNotesRaw = typeof doc.releaseNotes === 'string' ? doc.releaseNotes.trim() : ''
+  const releaseNotes = releaseNotesRaw ? releaseNotesRaw.slice(0, APP_UPDATE_NOTES_LIMIT) : null
+  const releaseName =
+    typeof doc.releaseName === 'string' && doc.releaseName.trim()
+      ? doc.releaseName.trim()
+      : `Cuttler ${version}`
+  const publishedAt =
+    typeof doc.releaseDate === 'string' && doc.releaseDate.trim() ? doc.releaseDate.trim() : null
+
+  return {
+    version,
+    releaseName,
+    releaseNotes,
+    htmlUrl,
+    publishedAt,
+    byArch,
+    assets,
+    preferredAsset,
+  }
+}
+
+export function selectInstallEntryFromFeed(parsedFeed, { mode, arch = defaultAppUpdateArch() } = {}) {
+  const bucket = (arch && parsedFeed?.byArch?.[arch]) || parsedFeed?.byArch?.universal || null
+  if (!bucket) {
+    throw new Error(`The update feed has no ${arch || 'compatible'} build for Cuttler ${parsedFeed?.version ?? ''}.`.trim())
+  }
+  if (mode === 'inplace') {
+    if (bucket.zip) return { mode: 'inplace', entry: bucket.zip }
+    if (bucket.dmg) return { mode: 'dmg', entry: bucket.dmg }
+  } else {
+    if (bucket.dmg) return { mode: 'dmg', entry: bucket.dmg }
+  }
+  throw new Error(
+    `The update feed is missing the ${arch || 'compatible'} ${mode === 'inplace' ? 'zip or DMG' : 'DMG'} for Cuttler ${parsedFeed?.version ?? ''}.`.trim(),
+  )
+}
+
+function emptyStatus(currentVersion, extra = {}) {
+  return {
+    currentVersion: normalizeReleaseVersion(currentVersion) || currentVersion,
+    latestVersion: null,
+    updateAvailable: false,
+    releaseName: null,
+    releaseNotes: null,
+    htmlUrl: APP_UPDATE_GITHUB_RELEASES_URL,
+    publishedAt: null,
+    assets: [],
+    preferredAsset: null,
+    autoInstall: APP_UPDATE_AUTO_INSTALL,
+    checkedAt: extra.checkedAt ?? Date.now(),
+    ...extra,
+  }
+}
+
+function statusFromParsedJsonFeed(parsed, currentVersion, now) {
+  const current = normalizeReleaseVersion(currentVersion) || currentVersion
+  const latest = normalizeReleaseVersion(parsed.version)
+  return {
+    currentVersion: current,
+    latestVersion: latest || null,
+    updateAvailable: latest ? isNewerVersion(latest, current) : false,
+    releaseName: parsed.releaseName || latest || null,
+    releaseNotes: parsed.releaseNotes ?? null,
+    htmlUrl: parsed.htmlUrl || APP_UPDATE_GITHUB_RELEASES_URL,
+    publishedAt: parsed.publishedAt ?? null,
+    assets: parsed.assets,
+    preferredAsset: parsed.preferredAsset,
+    autoInstall: APP_UPDATE_AUTO_INSTALL,
+    checkedAt: now,
+  }
+}
+
+function statusFromLocalYmlFeed(pieces, currentVersion, now) {
+  const current = normalizeReleaseVersion(currentVersion) || currentVersion
+  const latest = normalizeReleaseVersion(pieces.version)
+  const dmgName = latest ? macArm64ArchiveName(latest, 'dmg') : ''
+  return {
+    currentVersion: current,
+    latestVersion: latest || null,
+    updateAvailable: latest ? isNewerVersion(latest, current) : false,
+    releaseName: latest ? `Cuttler ${latest}` : null,
+    releaseNotes: null,
+    htmlUrl: APP_UPDATE_GITHUB_RELEASES_URL,
+    publishedAt: null,
+    assets: pieces.assets,
+    preferredAsset: pieces.assets.find((asset) => asset.name === dmgName) ?? pieces.assets[0] ?? null,
+    autoInstall: APP_UPDATE_AUTO_INSTALL,
+    checkedAt: now,
+  }
+}
+
+function emitUpdateCheckLog(onLog, level, message) {
+  if (typeof onLog === 'function') onLog(level, message)
+  if (level === 'error') console.error(message)
+  else console.warn(message)
+}
+
+export function createMainAppUpdateChecker(options = {}) {
+  const cacheMs = options.cacheMs ?? APP_UPDATE_CACHE_MS
+  const defaultTimeoutMs = options.timeoutMs ?? APP_UPDATE_FETCH_TIMEOUT_MS
+  let cached = null
+
+  async function check(input = {}) {
+    const rawVersion =
+      input.currentVersion ??
+      (typeof options.currentVersion === 'function' ? options.currentVersion() : options.currentVersion) ??
+      '0.0.0'
+    const currentVersion = String(rawVersion).trim() || '0.0.0'
+    const now = input.now ?? Date.now()
+    if (!input.refresh && cached && now - cached.at < cacheMs) {
+      return cached.status
+    }
+    const env = input.env ?? options.env ?? process.env
+    const runtime =
+      input.runtime ??
+      (typeof options.probeRuntime === 'function' ? options.probeRuntime() : options.runtime) ??
+      detectAppUpdateRuntime()
+    const arch = input.arch ?? options.arch ?? defaultAppUpdateArch()
+    const onLog = input.onLog ?? options.onLog
+    const testFeedDataDir = String(env.FONT_BUTLER_DATA ?? '').trim()
+    const stamp = (status) =>
+      runtime?.testFeedBuild === true
+        ? {
+            ...status,
+            testFeedBuild: true,
+            ...(testFeedDataDir ? { testFeedDataDir } : {}),
+          }
+        : status
+    const skipNetwork =
+      input.skipNetworkInTest ?? (env.FONT_BUTLER_TEST === '1' && !input.fetch && !options.fetch)
+    if (skipNetwork) {
+      const status = stamp(emptyStatus(currentVersion, { checkedAt: now }))
+      cached = { at: now, status }
+      return status
+    }
+
+    const fetchImpl = input.fetch ?? options.fetch ?? nodeManualFetch
+    const localFeedUrl = String(env[APP_UPDATE_FEED_ENV] ?? '').trim()
+      ? resolveUpdateFeedUrl(env, runtime)
+      : null
+    const prodFeedUrl = input.feedUrl ?? options.feedUrl ?? APP_UPDATE_FEED_URL
+    const timeoutMs = input.timeoutMs ?? defaultTimeoutMs
+
+    if (localFeedUrl) {
+      try {
+        const local = await withTimeout(
+          readLocalFeed(localFeedUrl, fetchImpl, arch),
+          timeoutMs,
+          localFeedUrl,
+        )
+        const status = stamp(
+          local.kind === 'json'
+            ? statusFromParsedJsonFeed(local.feed, currentVersion, now)
+            : statusFromLocalYmlFeed(statusPiecesFromFeed(local.text, localFeedUrl), currentVersion, now),
+        )
+        cached = { at: now, status }
+        options.onEvent?.(status)
+        return status
+      } catch (error) {
+        const errorMessage = formatAppUpdateErrorMessage(error, { fallbackUrl: localFeedUrl })
+        emitUpdateCheckLog(
+          onLog,
+          'warn',
+          formatAppUpdateLogEntry({ step: 'check-local-feed', error, url: localFeedUrl }),
+        )
+        if (!input.refresh && cached?.status) return cached.status
+        if (input.refresh && cached?.status?.updateAvailable) {
+          return stamp({ ...cached.status, error: errorMessage })
+        }
+        return stamp(emptyStatus(currentVersion, { checkedAt: now, error: errorMessage }))
+      }
+    }
+
+    const controller = new AbortController()
+    try {
+      const result = await withTimeout(
+        (async () => {
+          const { response, url: finalUrl } = await fetchChecked(prodFeedUrl, {
+            fetch: fetchImpl,
+            feedOrigin: null,
+            allowedFeedOrigin: configuredFeedOrigin(prodFeedUrl),
+            headers: updateFeedHeaders(currentVersion),
+            timeoutMs,
+            signal: controller.signal,
+          })
+          if (response.status === 404) {
+            return { notFound: true, text: '', finalUrl }
+          }
+          if (!response.ok) {
+            const host = urlHostname(finalUrl) ?? 'update server'
+            const err = attachRequestContext(
+              new Error(`Update feed (${host}) returned HTTP ${response.status}.`),
+              finalUrl,
+            )
+            err.httpStatus = response.status
+            throw err
+          }
+          const text = await readResponseText(response)
+          return { notFound: false, text, finalUrl }
+        })(),
+        timeoutMs,
+        prodFeedUrl,
+      )
+
+      if (result.notFound) {
+        const status = stamp(emptyStatus(currentVersion, { checkedAt: now }))
+        cached = { at: now, status }
+        options.onEvent?.(status)
+        return status
+      }
+
+      const parsed = parseAppUpdateFeedJson(result.text, {
+        feedUrl: result.finalUrl,
+        feedOrigin: null,
+        allowedFeedOrigin: configuredFeedOrigin(prodFeedUrl),
+        arch,
+      })
+      const status = stamp(statusFromParsedJsonFeed(parsed, currentVersion, now))
+      cached = { at: now, status }
+      options.onEvent?.(status)
+      return status
+    } catch (error) {
+      controller.abort()
+      const errorMessage = formatAppUpdateErrorMessage(error, { fallbackUrl: prodFeedUrl })
+      emitUpdateCheckLog(
+        onLog,
+        'warn',
+        formatAppUpdateLogEntry({ step: 'check-feed', error, url: prodFeedUrl }),
+      )
+      if (!input.refresh && cached?.status) return cached.status
+      if (input.refresh && cached?.status?.updateAvailable) {
+        return stamp({ ...cached.status, error: errorMessage })
+      }
+      return stamp(emptyStatus(currentVersion, { checkedAt: now, error: errorMessage }))
+    }
+  }
+
+  return {
+    check,
+    reset() {
+      cached = null
     },
-  })
-  if (response.status !== 200) throw new Error(`GitHub Releases returned HTTP ${response.status}.`)
-  const text = await readResponseText(response)
-  const json = JSON.parse(text)
-  if (json.draft || json.prerelease) throw new Error('The latest GitHub Release is not a final build.')
-  const version = normalizeReleaseVersion(json.tag_name || json.name || '')
-  if (!version) throw new Error('The latest GitHub Release has no version.')
-  const assets = (json.assets ?? [])
-    .map((asset) => ({
-      name: String(asset.name ?? '').trim(),
-      url: String(asset.browser_download_url ?? '').trim(),
-      size: typeof asset.size === 'number' ? asset.size : undefined,
-    }))
-    .filter((asset) => asset.name && asset.url)
-  return { version, assets }
-}
-
-async function readGithubFeedYml(assets, version, fetchImpl) {
-  const selected = selectExactArm64Assets(assets, version)
-  const feedUrl = releaseAssetUrl(selected.feed)
-  if (!feedUrl) throw new Error('The release is missing latest-mac.yml.')
-  const { response } = await fetchChecked(feedUrl, { fetch: fetchImpl, feedOrigin: null })
-  if (!response.ok) throw new Error(`latest-mac.yml download failed (HTTP ${response.status}).`)
-  const text = await readResponseText(response)
-  const doc = parseLatestMacYml(text)
-  if (doc.version !== version) throw new Error('latest-mac.yml version does not match the release.')
-  return { doc, selected }
-}
-
-function fileUrlForAsset(feedUrl, fileName, asset) {
-  if (feedUrl) return feedAssetUrl(feedUrl, fileName)
-  const url = releaseAssetUrl(asset)
-  if (!url || !isAllowedUpdateRequest(url, { hop: 0, feedOrigin: null })) return null
-  return url
+    snapshot() {
+      return cached?.status ?? null
+    },
+  }
 }
 
 export function createAppUpdateInstaller(deps) {
@@ -1074,16 +1523,28 @@ export function createAppUpdateInstaller(deps) {
     note({ phase: 'downloading', percent: 0 })
     let tempDir = null
     let keepTemp = false
+    const context = {
+      step: 'init',
+      url: deps.feedUrl ?? APP_UPDATE_FEED_URL,
+      filePath: null,
+    }
     try {
       tempDir = deps.makeTempDir
         ? deps.makeTempDir()
         : fs.mkdtempSync(path.join(os.tmpdir(), 'font-butler-update-'))
-      const result = await runInstall({ ...deps, onProgress: note }, fetchImpl, tempDir)
+      const result = await runInstall({ ...deps, onProgress: note }, fetchImpl, tempDir, context)
       keepTemp = result.keepTemp === true
       note({ phase: 'idle' })
       return { ok: true, mode: result.mode }
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'The update could not be installed.'
+      const logLine = formatAppUpdateLogEntry({
+        step: context.step,
+        error,
+        url: context.url,
+        filePath: context.filePath,
+      })
+      deps.onLog?.('error', logLine)
+      const message = formatAppUpdateErrorMessage(error, { fallbackUrl: context.url })
       if (tempDir == null) {
         // Nothing was created, so the installer is idle again. The returned
         // error is what this attempt shows; the next start() is not ignored.
@@ -1130,11 +1591,17 @@ function refuseUpdateMarker(message) {
   throw new Error(message)
 }
 
-async function runInstall(deps, fetchImpl, tempDir) {
+async function runInstall(deps, fetchImpl, tempDir, context = {}) {
+  context.step = 'probe-runtime'
   const runtime = await deps.probeRuntime()
-  const mode = selectInstallMode(runtime)
-  const feedUrl = resolveUpdateFeedUrl(deps.env ?? {}, runtime)
-  const feedOrigin = feedUrl && !feedUrl.startsWith('file:') ? new URL(feedUrl).origin : null
+  const initialMode = selectInstallMode(runtime)
+  const arch = deps.arch ?? defaultAppUpdateArch()
+  const localFeedUrl = resolveUpdateFeedUrl(deps.env ?? {}, runtime)
+  const prodFeedUrl = deps.feedUrl ?? APP_UPDATE_FEED_URL
+  const feedOrigin = localFeedUrl && !localFeedUrl.startsWith('file:') ? new URL(localFeedUrl).origin : null
+  const allowedFeedOrigin = localFeedUrl
+    ? configuredFeedOrigin(localFeedUrl)
+    : configuredFeedOrigin(prodFeedUrl)
   let lastDownloadPercent = -1
   const reportDownloadPercent = (percent) => {
     if (percent === lastDownloadPercent) return
@@ -1143,47 +1610,93 @@ async function runInstall(deps, fetchImpl, tempDir) {
   }
 
   let version
-  let doc
-  let assetUrl
+  let mode = initialMode
   let fileName
-  if (feedUrl) {
-    const text = await readFeedYml(feedUrl, fetchImpl)
-    doc = parseLatestMacYml(text)
-    version = doc.version
-    if (!version) throw new Error('The local update feed has no version.')
-    assertNewerRelease(version, deps)
-    fileName = macArm64ArchiveName(version, mode === 'inplace' ? 'zip' : 'dmg')
-    assetUrl = feedAssetUrl(feedUrl, fileName)
+  let assetUrl
+  let expectedSha512
+  let expectedSize
+
+  context.step = 'fetch-feed'
+  if (localFeedUrl) {
+    context.url = localFeedUrl
+    const local = await readLocalFeed(localFeedUrl, fetchImpl, arch)
+    if (local.kind === 'json') {
+      version = local.feed.version
+      assertNewerRelease(version, deps)
+      const selected = selectInstallEntryFromFeed(local.feed, { mode: initialMode, arch })
+      mode = selected.mode
+      fileName = selected.entry.name
+      assetUrl = selected.entry.url
+      expectedSha512 = selected.entry.sha512
+      expectedSize = selected.entry.size
+    } else {
+      const doc = local.doc
+      version = doc.version
+      if (!version) throw new Error('The local update feed has no version.')
+      assertNewerRelease(version, deps)
+      fileName = macArm64ArchiveName(version, initialMode === 'inplace' ? 'zip' : 'dmg')
+      assetUrl = feedAssetUrl(localFeedUrl, fileName)
+      if (!assetUrl) throw new Error(`The release is missing ${fileName}.`)
+      const entry = ymlFileEntry(doc, fileName)
+      if (!entry) throw new Error(`latest-mac.yml has no checksum for ${fileName}.`)
+      expectedSha512 = entry.sha512
+      expectedSize = entry.size
+    }
   } else {
-    const release = await readGithubRelease(fetchImpl)
-    version = release.version
+    context.url = prodFeedUrl
+    const { response, url: finalUrl } = await fetchChecked(prodFeedUrl, {
+      fetch: fetchImpl,
+      feedOrigin: null,
+      allowedFeedOrigin,
+      headers: updateFeedHeaders(runningAppVersion(deps)),
+    })
+    if (!response.ok) {
+      const host = urlHostname(finalUrl) ?? 'update server'
+      const err = attachRequestContext(
+        new Error(`Update feed (${host}) returned HTTP ${response.status}.`),
+        finalUrl,
+      )
+      err.httpStatus = response.status
+      throw err
+    }
+    const text = await readResponseText(response)
+    const parsed = parseAppUpdateFeedJson(text, {
+      feedUrl: finalUrl,
+      feedOrigin: null,
+      allowedFeedOrigin,
+      arch,
+    })
+    version = parsed.version
     assertNewerRelease(version, deps)
-    const loaded = await readGithubFeedYml(release.assets, version, fetchImpl)
-    doc = loaded.doc
-    fileName = mode === 'inplace' ? loaded.selected.zipName : loaded.selected.dmgName
-    const asset = mode === 'inplace' ? loaded.selected.zip : loaded.selected.dmg
-    assetUrl = fileUrlForAsset(null, fileName, asset)
+    const selected = selectInstallEntryFromFeed(parsed, { mode: initialMode, arch })
+    mode = selected.mode
+    fileName = selected.entry.name
+    assetUrl = selected.entry.url
+    expectedSha512 = selected.entry.sha512
+    expectedSize = selected.entry.size
   }
-  if (!assetUrl) throw new Error(`The release is missing ${fileName}.`)
-  const entry = ymlFileEntry(doc, fileName)
-  if (!entry) throw new Error(`latest-mac.yml has no checksum for ${fileName}.`)
 
   reportDownloadPercent(0)
   const dest = path.join(tempDir, fileName)
+  context.step = 'download'
+  context.url = assetUrl
+  context.filePath = dest
   await downloadVerifiedFile({
     url: assetUrl,
     dest,
-    expectedSha512: entry.sha512,
-    expectedSize: entry.size,
+    expectedSha512,
+    expectedSize,
     fetch: fetchImpl,
     feedOrigin,
+    allowedFeedOrigin,
     onProgress: (received) => {
-      reportDownloadPercent(Math.min(100, Math.round((received / entry.size) * 100)))
+      reportDownloadPercent(Math.min(100, Math.round((received / expectedSize) * 100)))
     },
   })
 
   deps.onProgress?.({ phase: 'verifying' })
   if (mode === 'dmg') {
+    context.step = 'open-dmg'
     deps.onProgress?.({ phase: 'opening' })
     const opened = await deps.openPath(dest)
     if (typeof opened === 'string' && opened.trim()) throw new Error(opened)
@@ -1202,6 +1715,7 @@ async function runInstall(deps, fetchImpl, tempDir) {
     return { mode, keepTemp: true }
   }
 
+  context.step = 'unpack'
   const unpackDir = path.join(tempDir, 'unpacked')
   fs.mkdirSync(unpackDir)
   if (deps.unzip) await deps.unzip(dest, unpackDir)
@@ -1213,13 +1727,17 @@ async function runInstall(deps, fetchImpl, tempDir) {
     )
   }
   assertInside(unpackDir, nextApp)
+  context.step = 'verify-signature'
+  context.filePath = nextApp
   const verified = deps.verifyDownloadedApp
     ? await deps.verifyDownloadedApp(nextApp)
     : verifyDownloadedDeveloperIdApp(nextApp)
   if (!verified?.ok) {
     throw new Error(verified?.reason || 'The downloaded app failed signature checks.')
   }
+  context.step = 'verify-version'
   assertDownloadedAppVersion(nextApp, version, deps.readBundleShortVersion)
+  context.step = 'verify-marker'
   const runningTestFeed = runtime.testFeedBuild === true
   const downloadedTestFeed = readAppTestFeedMarker(nextApp)
   // null is unreadable on either runtime. A parsed package.json with no
@@ -1239,6 +1757,8 @@ async function runInstall(deps, fetchImpl, tempDir) {
     testFeedBuild: runtime.testFeedBuild === true,
   })
   if (!installApp) throw new Error('The update install path could not be resolved.')
+  context.step = 'install'
+  context.filePath = installApp
   deps.onProgress?.({ phase: 'installing' })
   const scriptPath = path.join(tempDir, 'swap.sh')
   const script = buildMacSwapScript({

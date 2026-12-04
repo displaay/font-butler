@@ -1,4 +1,10 @@
 export const APP_UPDATE_FEED_ENV: 'FONT_BUTLER_UPDATE_FEED_URL'
+export const APP_UPDATE_FEED_FILE: 'latest-mac.json'
+export const APP_UPDATE_FEED_URL: string
+export const APP_UPDATE_AUTO_INSTALL: 'parked'
+export const APP_UPDATE_CACHE_MS: number
+export const APP_UPDATE_FETCH_TIMEOUT_MS: number
+export const APP_UPDATE_NOTES_LIMIT: number
 
 export type AppUpdateRuntimeFacts = {
   packaged?: boolean
@@ -11,6 +17,26 @@ export type AppUpdateRuntimeFacts = {
   bundleWritable?: boolean
   appPath?: string | null
   testFeedBuild?: boolean
+}
+
+export type AppUpdateFeedAssetEntry = {
+  arch: string
+  kind: 'zip' | 'dmg'
+  name: string
+  url: string
+  sha512: string
+  size: number
+}
+
+export type ParsedAppUpdateFeedJson = {
+  version: string
+  releaseName: string
+  releaseNotes: string | null
+  htmlUrl: string
+  publishedAt: string | null
+  byArch: Record<string, { zip?: AppUpdateFeedAssetEntry; dmg?: AppUpdateFeedAssetEntry }>
+  assets: { name: string; url: string; size?: number }[]
+  preferredAsset: { name: string; url: string; size?: number } | null
 }
 
 export function resolveUpdateFeedUrl(
@@ -44,16 +70,87 @@ export function buildMacSwapScript(input: {
   testFeedBuild?: boolean
 }): string
 
+export type UpdateCheckFetch = (
+  url: string,
+  init?: {
+    headers?: Record<string, string>
+    redirect?: string
+    signal?: AbortSignal
+    timeoutMs?: number
+  },
+) => Promise<{
+  ok: boolean
+  status: number
+  statusText?: string
+  headers?: { get?: (name: string) => string | null }
+  text?: () => Promise<string>
+  json?: () => Promise<unknown>
+  stream?: AsyncIterable<Uint8Array> | null
+}>
+
+export function nodeManualFetch(
+  url: string,
+  init?: {
+    headers?: Record<string, string>
+    redirect?: string
+    signal?: AbortSignal
+    timeoutMs?: number
+  },
+): Promise<{
+  ok: boolean
+  status: number
+  headers: { get: (name: string) => string | null }
+  stream: AsyncIterable<Uint8Array> | null
+}>
+
+export function withTimeout<T>(promise: Promise<T>, timeoutMs: number, timeoutUrl?: string): Promise<T>
+
+export function parseAppUpdateFeedJson(
+  text: string,
+  options?: {
+    feedUrl?: string
+    feedOrigin?: string | null
+    allowedFeedOrigin?: string | null
+    arch?: string
+  },
+): ParsedAppUpdateFeedJson
+
+export function selectInstallEntryFromFeed(
+  parsedFeed: ParsedAppUpdateFeedJson,
+  options?: { mode?: 'inplace' | 'dmg'; arch?: string },
+): { mode: 'inplace' | 'dmg'; entry: AppUpdateFeedAssetEntry }
+
 export function loadUpdateFeed(
   feedUrl: string,
-  fetchImpl: (
-    url: string,
-    init?: { headers?: Record<string, string>; redirect?: string; signal?: AbortSignal },
-  ) => Promise<{
-    ok: boolean
-    status: number
-    headers?: { get?: (name: string) => string | null }
-    text?: () => Promise<string>
-    stream?: AsyncIterable<Uint8Array> | null
-  }>,
+  fetchImpl: UpdateCheckFetch,
 ): Promise<{ version: string; assets: { name: string; url: string; size?: number }[] }>
+
+export function createMainAppUpdateChecker<TStatus = unknown>(options?: {
+  cacheMs?: number
+  timeoutMs?: number
+  currentVersion?: string | (() => string)
+  feedUrl?: string
+  arch?: string
+  env?: NodeJS.ProcessEnv
+  runtime?: AppUpdateRuntimeFacts
+  probeRuntime?: () => AppUpdateRuntimeFacts
+  fetch?: UpdateCheckFetch
+  onEvent?: (status: TStatus) => void
+  onLog?: (level: 'warn' | 'error', message: string) => void
+}): {
+  check: (input?: {
+    currentVersion?: string
+    fetch?: UpdateCheckFetch
+    now?: number
+    refresh?: boolean
+    skipNetworkInTest?: boolean
+    timeoutMs?: number
+    feedUrl?: string
+    arch?: string
+    env?: NodeJS.ProcessEnv
+    runtime?: AppUpdateRuntimeFacts
+    onLog?: (level: 'warn' | 'error', message: string) => void
+  }) => Promise<TStatus>
+  reset: () => void
+  snapshot: () => TStatus | null
+}

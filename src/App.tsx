@@ -93,7 +93,13 @@ import {
   unreadActivityCount,
   unreadOperationIdsToMark,
 } from '@/lib/activityInbox'
-import { appUpdateInstallFromMain } from '@/lib/app-update'
+import {
+  APP_UPDATE_GITHUB_RELEASES_URL,
+  appUpdateDownloadUrl,
+  appUpdateInstallFromMain,
+  appUpdateReleaseUrl,
+  openAppUpdateUrl,
+} from '@/lib/app-update'
 import {
   addCompareFamilies,
   addDroppedFiles,
@@ -599,6 +605,18 @@ function AppShell() {
     }
   }
 
+  function showUpdateFailureToast(message: string) {
+    const manualUrl =
+      (appUpdate && (appUpdateDownloadUrl(appUpdate) || appUpdateReleaseUrl(appUpdate))) ||
+      APP_UPDATE_GITHUB_RELEASES_URL
+    toast.error(message, {
+      action: {
+        label: 'Download manually',
+        onClick: () => void openAppUpdateUrl(manualUrl),
+      },
+    })
+  }
+
   async function installAppUpdate() {
     const phase = appUpdateInstallPhase.current
     if (phase === 'downloading' || phase === 'verifying' || phase === 'installing' || phase === 'opening') {
@@ -625,17 +643,20 @@ function AppShell() {
       const error = result?.error || 'The update could not be installed.'
       appUpdateInstallPhase.current = 'error'
       setAppUpdateInstall({ phase: 'error', error })
+      showUpdateFailureToast(error)
     } catch (error) {
       const message = error instanceof Error ? error.message : 'The update could not be installed.'
       appUpdateInstallPhase.current = 'error'
       setAppUpdateInstall({ phase: 'error', error: message })
+      showUpdateFailureToast(message)
     }
   }
 
   async function loadAppUpdate(refresh = false) {
     setCheckingAppUpdate(true)
     try {
-      const result = await api.appUpdate(refresh)
+      const desktopCheck = window.fontButlerDesktop?.checkAppUpdate
+      const result = desktopCheck ? await desktopCheck(refresh) : await api.appUpdate(refresh)
       setAppUpdate(result.update)
     } catch {
       // Keep the last successful check; Settings still offers a manual retry.
@@ -1022,6 +1043,14 @@ function AppShell() {
       }
     }
     window.addEventListener('keydown', onKeyDown)
+    const stopAppUpdate = window.fontButlerDesktop?.onAppUpdate?.((status) => {
+      if (status && typeof status === 'object') setAppUpdate(status)
+    })
+    void window.fontButlerDesktop?.getAppUpdateState?.().then((state) => {
+      if (state?.update && typeof state.update === 'object') {
+        setAppUpdate((current) => current ?? state.update)
+      }
+    })
     const stopInstall = window.fontButlerDesktop?.onAppUpdateInstall?.((payload) => {
       const next = appUpdateInstallFromMain(payload)
       appUpdateInstallEpoch.current += 1
@@ -1145,6 +1174,7 @@ function AppShell() {
     return () => {
       cancelled = true
       window.removeEventListener('keydown', onKeyDown)
+      stopAppUpdate?.()
       stopInstall?.()
       stopDesktop?.()
       stopReinstall?.()
@@ -4034,6 +4064,7 @@ function AppShell() {
           onSettingsChange={applySettings}
           onDestinationsChange={applyAdobeAvailability}
           appUpdate={appUpdate}
+          appUpdateError={appUpdateInstall.phase === 'error' ? appUpdateInstall.error : null}
           checkingAppUpdate={checkingAppUpdate}
           onCheckAppUpdate={(refresh) => void loadAppUpdate(refresh)}
           highlightAppUpdate={settingsFocusAppUpdate}

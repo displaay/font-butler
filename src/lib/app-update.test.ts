@@ -57,6 +57,31 @@ test('the update card names the running version once', () => {
   assert.match(unknown, /Check GitHub Releases for a newer build\./)
   assert.doesNotMatch(unknown, /This Mac is running/)
   assert.doesNotMatch(unknown, /is already in the line above/)
+
+  const blocked = renderToStaticMarkup(
+    createElement(AppUpdateCard, {
+      status: status({
+        updateAvailable: false,
+        latestVersion: null,
+        currentVersion: '0.4.3',
+        error: 'Could not reach the update server (github.com), possibly blocked by a firewall (ECONNREFUSED).',
+      }),
+      onCheck: () => {},
+    }),
+  )
+  assert.match(blocked, /Could not reach the update server \(github\.com\), possibly blocked by a firewall \(ECONNREFUSED\)\./)
+  assert.match(blocked, /Download manually/)
+
+  const installFailed = renderToStaticMarkup(
+    createElement(AppUpdateCard, {
+      status: status({ currentVersion: '0.4.3', latestVersion: '0.4.4' }),
+      installError:
+        'Could not reach the update server (release-assets.githubusercontent.com), possibly blocked by a firewall (ETIMEDOUT).',
+      onCheck: () => {},
+    }),
+  )
+  assert.match(installFailed, /release-assets\.githubusercontent\.com/)
+  assert.match(installFailed, /Download manually/)
 })
 
 test('the Settings version line marks a test-feed build', () => {
@@ -197,4 +222,7 @@ test('a new window reads the installer phase and an ignored result replaces down
   assert.match(source, /getAppUpdateInstallState\?\.\(\)/)
   assert.match(source, /appUpdateInstallEpoch\.current !== epoch/)
   assert.match(source, /appUpdateInstallPhase\.current !== 'idle'/)
+  assert.match(source, /window\.fontButlerDesktop\?\.checkAppUpdate/)
+  assert.match(source, /window\.fontButlerDesktop\?\.onAppUpdate/)
+  assert.match(source, /Download manually/)
 })

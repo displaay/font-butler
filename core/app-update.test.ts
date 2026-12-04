@@ -7,9 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { APP_UPDATE_FEED_ENV } from '../electron/app-update-install.mjs'
 import {
   APP_UPDATE_AUTO_INSTALL,
-  APP_UPDATE_GITHUB_LATEST_API,
-  APP_UPDATE_GITHUB_TOKEN_ENV,
-  APP_UPDATE_GITHUB_TOKEN_FALLBACK_ENV,
+  APP_UPDATE_FEED_URL,
   PARKED_AUTO_INSTALL_MESSAGE,
   appUpdateRowLabel,
   compareVersions,
@@ -22,12 +20,48 @@ import {
   preferredReleaseAsset,
   shouldShowUpdatesTab,
   readAppVersion,
-  resolveGithubReleasesToken,
   startParkedAutoInstall,
   withTimeout,
   type AppUpdateFetch,
   type GithubReleaseJson,
 } from './app-update.ts'
+
+function feedManifest(version = '0.2.0', overrides: Record<string, unknown> = {}) {
+  const tag = `v${version}`
+  const base = `https://github.com/displaay/font-butler/releases/download/${tag}`
+  return {
+    version,
+    releaseName: `Cuttler ${version}`,
+    releaseNotes: '## Changes\n- Static update feed',
+    htmlUrl: `https://github.com/displaay/font-butler/releases/tag/${tag}`,
+    releaseDate: '2026-09-08T12:00:00Z',
+    files: {
+      arm64: {
+        zip: {
+          name: `Font-Buttler-${version}-arm64.zip`,
+          url: `${base}/Font-Buttler-${version}-arm64.zip`,
+          sha512: 'zip-sha512-base64==',
+          size: 42,
+        },
+        dmg: {
+          name: `Font-Buttler-${version}-arm64.dmg`,
+          url: `${base}/Font-Buttler-${version}-arm64.dmg`,
+          sha512: 'dmg-sha512-base64==',
+          size: 48,
+        },
+      },
+      x64: {
+        dmg: {
+          name: `Font-Buttler-${version}-x64.dmg`,
+          url: `${base}/Font-Buttler-${version}-x64.dmg`,
+          sha512: 'x64-sha512-base64==',
+          size: 40,
+        },
+      },
+    },
+    ...overrides,
+  }
+}
 
 function release(partial: GithubReleaseJson = {}): GithubReleaseJson {
   return {
@@ -62,6 +96,7 @@ function jsonFetch(status: number, body: unknown): AppUpdateFetch {
     ok: status >= 200 && status < 300,
     status,
     statusText: status === 200 ? 'OK' : 'Error',
+    text: async () => JSON.stringify(body),
     json: async () => body,
   })
 }
@@ -152,29 +187,36 @@ test('isAllowedAppUpdateUrl only allows this repo on github.com', () => {
   assert.equal(isAllowedAppUpdateUrl('https://displaay.net/help/licenses'), false)
 })
 
-test('checkAppUpdate uses the latest Releases API and caches the result', async () => {
+test('checkAppUpdate reads the static update feed URL and caches the result', async () => {
   let calls = 0
-  const fetchImpl: AppUpdateFetch = async (url) => {
+  const fetchImpl: AppUpdateFetch = async (url, init) => {
     calls += 1
-    assert.equal(url, APP_UPDATE_GITHUB_LATEST_API)
-    return jsonFetch(200, release())(url)
+    assert.equal(url, APP_UPDATE_FEED_URL)
+    assert.equal(init?.headers?.Authorization, undefined)
+    return jsonFetch(200, feedManifest('0.2.0'))(url)
   }
   const checker = createAppUpdateChecker({ cacheMs: 60_000 })
   const first = await checker.check({
     currentVersion: '0.1.1',
+    arch: 'arm64',
     fetch: fetchImpl,
     now: 1_000,
   })
   const second = await checker.check({
     currentVersion: '0.1.1',
+    arch: 'arm64',
     fetch: fetchImpl,
     now: 2_000,
   })
   assert.equal(first.updateAvailable, true)
+  assert.equal(first.latestVersion, '0.2.0')
+  assert.equal(first.preferredAsset?.name, 'Font-Buttler-0.2.0-arm64.dmg')
+  assert.match(first.releaseNotes ?? '', /Static update feed/)
   assert.equal(second.latestVersion, '0.2.0')
   assert.equal(calls, 1)
   await checker.check({
     currentVersion: '0.1.1',
+    arch: 'arm64',
     fetch: fetchImpl,
     now: 2_000,
     refresh: true,
@@ -182,7 +224,37 @@ test('checkAppUpdate uses the latest Releases API and caches the result', async 
   assert.equal(calls, 2)
 })
 
-test('checkAppUpdate treats a 404 latest release as up to date', async () => {
+test('checkAppUpdate follows 302 redirects to release-assets.githubusercontent.com without calling api.github.com', async () => {
+  const seen: string[] = []
+  const cdnUrl = 'https://release-assets.githubusercontent.com/github-production-release-asset/1/latest-mac.json?sp=r'
+  const fetchImpl: AppUpdateFetch = async (url) => {
+    seen.push(url)
+    if (url === APP_UPDATE_FEED_URL) {
+      return {
+        ok: false,
+        status: 302,
+        statusText: 'Found',
+        headers: { get: (name: string) => (name.toLowerCase() === 'location' ? cdnUrl : null) },
+        json: async () => ({}),
+      }
+    }
+    assert.equal(url, cdnUrl)
+    return jsonFetch(200, feedManifest('0.4.4'))(url)
+  }
+  const checker = createAppUpdateChecker({ cacheMs: 60_000 })
+  const status = await checker.check({
+    currentVersion: '0.4.3',
+    arch: 'arm64',
+    fetch: fetchImpl,
+    now: 1_000,
+  })
+  assert.deepEqual(seen, [APP_UPDATE_FEED_URL, cdnUrl])
+  assert.equal(seen.some((u) => u.includes('api.github.com')), false)
+  assert.equal(status.updateAvailable, true)
+  assert.equal(status.latestVersion, '0.4.4')
+})
+
+test('checkAppUpdate treats a 404 static feed as up to date', async () => {
   const checker = createAppUpdateChecker()
   const status = await checker.check({
     currentVersion: '0.1.1',
@@ -194,7 +266,30 @@ test('checkAppUpdate treats a 404 latest release as up to date', async () => {
   assert.equal(status.error, undefined)
 })
 
-test('offline and GitHub API failures stay a quiet no-update and do not throw', async () => {
+test('connection refused, reset, or timeout surfaces an actionable firewall message naming the host', async () => {
+  for (const [code, label] of [
+    ['ECONNREFUSED', 'ECONNREFUSED'],
+    ['ECONNRESET', 'ECONNRESET'],
+    ['ETIMEDOUT', 'ETIMEDOUT'],
+  ] as const) {
+    const checker = createAppUpdateChecker()
+    const status = await checker.check({
+      currentVersion: '0.4.3',
+      fetch: async () => {
+        const err = new Error(`connect ${code}`) as Error & { code?: string }
+        err.code = code
+        throw err
+      },
+      now: 12,
+    })
+    assert.equal(status.updateAvailable, false)
+    assert.equal(status.htmlUrl, 'https://github.com/displaay/font-butler/releases')
+    assert.match(status.error ?? '', /Could not reach the update server \(github\.com\), possibly blocked by a firewall/)
+    assert.ok((status.error ?? '').includes(label))
+  }
+})
+
+test('HTTP 5xx surfaces an error without throwing', async () => {
   const checker = createAppUpdateChecker()
   const http = await checker.check({
     currentVersion: '0.1.1',
@@ -202,27 +297,19 @@ test('offline and GitHub API failures stay a quiet no-update and do not throw', 
     now: 11,
   })
   assert.equal(http.updateAvailable, false)
-  assert.equal(http.error, undefined)
+  assert.match(http.error ?? '', /HTTP 500/)
   assert.equal(http.latestVersion, null)
-  const network = await checker.check({
-    currentVersion: '0.1.1',
-    fetch: async () => {
-      throw new Error('offline')
-    },
-    now: 12,
-    refresh: true,
-  })
-  assert.equal(network.updateAvailable, false)
-  assert.equal(network.error, undefined)
 })
 
-test('a failed refresh keeps the last good GitHub release', async () => {
+test('a failed background refresh keeps the cached release, while explicit refresh surfaces the error', async () => {
   let calls = 0
   const checker = createAppUpdateChecker({ cacheMs: 1 })
   const fetchImpl: AppUpdateFetch = async () => {
     calls += 1
-    if (calls === 1) return jsonFetch(200, release())('')
-    throw new Error('offline')
+    if (calls === 1) return jsonFetch(200, feedManifest('0.2.0'))('')
+    const err = new Error('connect ECONNREFUSED') as Error & { code?: string }
+    err.code = 'ECONNREFUSED'
+    throw err
   }
   const first = await checker.check({
     currentVersion: '0.1.1',
@@ -234,11 +321,20 @@ test('a failed refresh keeps the last good GitHub release', async () => {
     currentVersion: '0.1.1',
     fetch: fetchImpl,
     now: 2_000,
-    refresh: true,
   })
   assert.equal(kept.updateAvailable, true)
   assert.equal(kept.latestVersion, '0.2.0')
   assert.equal(kept.error, undefined)
+
+  const refreshed = await checker.check({
+    currentVersion: '0.1.1',
+    fetch: fetchImpl,
+    now: 3_000,
+    refresh: true,
+  })
+  assert.equal(refreshed.updateAvailable, true)
+  assert.equal(refreshed.latestVersion, '0.2.0')
+  assert.match(refreshed.error ?? '', /possibly blocked by a firewall/)
 })
 
 test('withTimeout rejects a hung promise instead of waiting forever', async () => {
@@ -264,23 +360,7 @@ test('readAppVersion matches package.json', () => {
   assert.match(readAppVersion(), /^\d+\.\d+\.\d+/)
 })
 
-test('resolveGithubReleasesToken prefers FONT_BUTLER_GITHUB_TOKEN for a private repo', () => {
-  assert.equal(resolveGithubReleasesToken(' explicit '), 'explicit')
-  assert.equal(
-    resolveGithubReleasesToken(undefined, {
-      [APP_UPDATE_GITHUB_TOKEN_ENV]: 'read-only',
-      [APP_UPDATE_GITHUB_TOKEN_FALLBACK_ENV]: 'ci-token',
-    }),
-    'read-only',
-  )
-  assert.equal(
-    resolveGithubReleasesToken(undefined, { [APP_UPDATE_GITHUB_TOKEN_FALLBACK_ENV]: 'ci-token' }),
-    'ci-token',
-  )
-  assert.equal(resolveGithubReleasesToken(undefined, {}), '')
-})
-
-test('a hung GitHub fetch times out as a quiet no-update', async () => {
+test('a hung feed fetch times out with an actionable firewall message', async () => {
   const checker = createAppUpdateChecker({ timeoutMs: 25 })
   const started = Date.now()
   const status = await checker.check({
@@ -290,10 +370,10 @@ test('a hung GitHub fetch times out as a quiet no-update', async () => {
   })
   assert.ok(Date.now() - started < 500, `hung fetch took ${Date.now() - started}ms; expected a hard timeout`)
   assert.equal(status.updateAvailable, false)
-  assert.equal(status.error, undefined)
+  assert.match(status.error ?? '', /Could not reach the update server \(github\.com\), possibly blocked by a firewall/)
 })
 
-test('a hung GitHub response body times out as a quiet no-update', async () => {
+test('a hung feed response body times out with an actionable firewall message', async () => {
   const checker = createAppUpdateChecker({ timeoutMs: 25 })
   const started = Date.now()
   const status = await checker.check({
@@ -302,16 +382,17 @@ test('a hung GitHub response body times out as a quiet no-update', async () => {
       ok: true,
       status: 200,
       statusText: 'OK',
+      text: () => new Promise(() => {}),
       json: () => new Promise(() => {}),
     }),
     now: 15,
   })
   assert.ok(Date.now() - started < 500, `hung body took ${Date.now() - started}ms; expected a hard timeout`)
   assert.equal(status.updateAvailable, false)
-  assert.equal(status.error, undefined)
+  assert.match(status.error ?? '', /Could not reach the update server \(github\.com\), possibly blocked by a firewall/)
 })
 
-test('a local feed overrides the GitHub check except on a packaged Developer ID build', async () => {
+test('a local feed overrides the remote feed check except on a packaged Developer ID build', async () => {
   const version = '0.4.0'
   const root = mkdtempSync(path.join(tmpdir(), 'font-butler-check-feed-'))
   const yml = `version: ${version}
@@ -327,38 +408,38 @@ files:
   const feed = pathToFileURL(root).href
   try {
     const local = createAppUpdateChecker()
-    let githubCalls = 0
+    let remoteCalls = 0
     const status = await local.check({
       currentVersion: '0.3.8',
       now: 20,
       env: { [APP_UPDATE_FEED_ENV]: feed },
       runtime: { packaged: false, developerId: false, teamId: null },
       fetch: async () => {
-        githubCalls += 1
-        throw new Error('local feed should not call GitHub')
+        remoteCalls += 1
+        throw new Error('local feed should not call remote feed')
       },
     })
-    assert.equal(githubCalls, 0)
+    assert.equal(remoteCalls, 0)
     assert.equal(status.updateAvailable, true)
     assert.equal(status.latestVersion, version)
     assert.equal(status.preferredAsset?.name, `Font-Buttler-${version}-arm64.dmg`)
     assert.match(status.preferredAsset?.url ?? '', /Font-Buttler-0\.4\.0-arm64\.dmg$/)
     assert.equal(status.autoInstall, 'parked')
 
-    const release = createAppUpdateChecker()
-    let api = ''
-    const ignored = await release.check({
+    const releaseChecker = createAppUpdateChecker()
+    let fetchedUrl = ''
+    const ignored = await releaseChecker.check({
       currentVersion: '0.3.8',
       now: 21,
       env: { [APP_UPDATE_FEED_ENV]: feed },
       runtime: { packaged: true, developerId: true, teamId: 'A7WWML89LQ' },
       fetch: async (url, init) => {
-        api = url
+        fetchedUrl = url
         assert.equal(init?.headers?.Authorization, undefined)
         return jsonFetch(404, { message: 'Not Found' })(url)
       },
     })
-    assert.equal(api, APP_UPDATE_GITHUB_LATEST_API)
+    assert.equal(fetchedUrl, APP_UPDATE_FEED_URL)
     assert.equal(ignored.updateAvailable, false)
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -377,14 +458,22 @@ files:
     size: 4
 `
   const checker = createAppUpdateChecker()
-  let sawGithub = false
+  let sawRemoteFeed = false
   const status = await checker.check({
     currentVersion: '0.3.9',
     now: 30,
     env: { [APP_UPDATE_FEED_ENV]: feed },
     runtime: { packaged: true, developerId: true, teamId: 'A7WWML89LQ', testFeedBuild: true },
     fetch: async (url) => {
-      if (url === APP_UPDATE_GITHUB_LATEST_API) sawGithub = true
+      if (url === APP_UPDATE_FEED_URL) sawRemoteFeed = true
+      if (url === `${feed}latest-mac.json`) {
+        return {
+          ok: false,
+          status: 404,
+          statusText: 'Not Found',
+          json: async () => ({}),
+        }
+      }
       if (url === `${feed}latest-mac.yml`) {
         return {
           ok: true,
@@ -397,7 +486,7 @@ files:
       throw new Error(`unexpected ${url}`)
     },
   })
-  assert.equal(sawGithub, false)
+  assert.equal(sawRemoteFeed, false)
   assert.equal(status.latestVersion, '0.9.0')
   assert.equal(status.updateAvailable, true)
   assert.equal(status.testFeedBuild, true)
@@ -427,21 +516,4 @@ test('a marked build reports the isolated data folder and an unmarked build does
     if (previous === undefined) delete process.env.FONT_BUTLER_DATA
     else process.env.FONT_BUTLER_DATA = previous
   }
-})
-
-test('checkAppUpdate sends the read-only token only on the GitHub Releases request', async () => {
-  const checker = createAppUpdateChecker()
-  let authorization = ''
-  const status = await checker.check({
-    currentVersion: '0.1.1',
-    githubToken: 'read-only-token',
-    fetch: async (_url, init) => {
-      authorization = init?.headers?.Authorization ?? ''
-      return jsonFetch(404, { message: 'Not Found' })(_url)
-    },
-    now: 13,
-  })
-  assert.equal(authorization, 'Bearer read-only-token')
-  assert.equal(status.updateAvailable, false)
-  assert.equal(status.error, undefined)
 })

@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import type { AppUpdateStatus } from './lib/types'
 
 export {}
 
@@ -26,6 +27,9 @@ declare global {
       openFinderSyncLoginItems?: () => Promise<boolean>
       getFinderSyncAgentStatus?: () => Promise<{ status?: string; error?: string; enabled?: boolean } | null>
       setFinderSyncAgentEnabled?: (enabled: boolean) => Promise<boolean>
+      checkAppUpdate?: (refresh?: boolean) => Promise<{ update: AppUpdateStatus }>
+      getAppUpdateState?: () => Promise<{ update: AppUpdateStatus | null }>
+      onAppUpdate?: (callback: (payload: AppUpdateStatus) => void) => () => void
       installAppUpdate?: () => Promise<{
         ok: boolean
         ignored?: boolean

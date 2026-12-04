@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
+import { APP_UPDATE_FEED_FILE, APP_UPDATE_GITHUB_RELEASES_URL } from '../electron/app-update.mjs'
 import { DEVELOPER_ID_IDENTITY } from './mac-signing.mjs'
 
 const require = createRequire(import.meta.url)
@@ -19,17 +20,61 @@ export function sha512Base64(file) {
   })
 }
 
+function inferArchiveArch(fileName) {
+  const lower = String(fileName ?? '').toLowerCase()
+  if (/(^|[-_])arm64([-_.]|$)|aarch64|apple-silicon/.test(lower)) return 'arm64'
+  if (/(^|[-_])(x64|amd64|x86_64|intel)([-_.]|$)/.test(lower)) return 'x64'
+  if (/(^|[-_])universal([-_.]|$)/.test(lower)) return 'universal'
+  return 'arm64'
+}
+
+export function buildStaticUpdateFeedJson({
+  version,
+  releaseDate,
+  releaseNotes = null,
+  files = [],
+}) {
+  const normalizedVersion = String(version ?? '').trim().replace(/^v/i, '')
+  const releaseTag = `v${normalizedVersion}`
+  const downloadBase = `${APP_UPDATE_GITHUB_RELEASES_URL}/download/${releaseTag}`
+  const archMap = {}
+  for (const entry of files) {
+    if (!entry || typeof entry.url !== 'string') continue
+    const name = path.basename(entry.url)
+    const kind = name.endsWith('.zip') ? 'zip' : name.endsWith('.dmg') ? 'dmg' : null
+    if (!kind) continue
+    const arch = inferArchiveArch(name)
+    archMap[arch] ??= {}
+    archMap[arch][kind] = {
+      name,
+      url: `${downloadBase}/${name}`,
+      sha512: entry.sha512,
+      size: entry.size,
+    }
+  }
+  const notes = typeof releaseNotes === 'string' && releaseNotes.trim() ? releaseNotes.trim() : null
+  return {
+    version: normalizedVersion,
+    releaseName: `Cuttler ${normalizedVersion}`,
+    releaseNotes: notes,
+    htmlUrl: `${APP_UPDATE_GITHUB_RELEASES_URL}/tag/${releaseTag}`,
+    releaseDate: typeof releaseDate === 'string' && releaseDate.trim() ? releaseDate.trim() : new Date().toISOString(),
+    files: archMap,
+  }
+}
+
 /**
  * electron-builder 26 writes `latest-mac.yml` in `publishManager.awaitTasks()`,
  * which runs after `afterAllArtifactBuild`. By then the DMG staple has already
  * changed the DMG bytes, so the file on disk does not match the hashes in that
  * yml. Recompute sha512 and size for the zip and the DMG from the bytes on disk,
- * and drop the stale DMG blockmap. That blockmap is not regenerated: auto-install
- * is off, so nothing reads it, and a stale one must not be shipped. The zip
+ * write the static `latest-mac.json` feed alongside `latest-mac.yml`, and drop
+ * the stale DMG blockmap. That blockmap is not regenerated: auto-install is
+ * off, so nothing reads it, and a stale one must not be shipped. The zip
  * blockmap stays: the zip is built from the already-stapled app and is not
  * modified here.
  */
-export async function rewriteMacUpdateFeed(releaseDir) {
+export async function rewriteMacUpdateFeed(releaseDir, options = {}) {
   const ymlPath = path.join(releaseDir, 'latest-mac.yml')
   if (!existsSync(ymlPath)) {
     throw new Error(
@@ -74,6 +119,13 @@ export async function rewriteMacUpdateFeed(releaseDir) {
     if (name.endsWith('.dmg.blockmap')) unlinkSync(path.join(releaseDir, name))
   }
   writeFileSync(ymlPath, serializeToYaml(doc, false, true))
+  const jsonFeed = buildStaticUpdateFeedJson({
+    version: doc.version,
+    releaseDate: doc.releaseDate,
+    releaseNotes: options.releaseNotes ?? null,
+    files: doc.files,
+  })
+  writeFileSync(path.join(releaseDir, APP_UPDATE_FEED_FILE), `${JSON.stringify(jsonFeed, null, 2)}\n`)
 }
 
 function signedByDeveloperId(file) {

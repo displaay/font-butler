@@ -483,7 +483,7 @@ test('latest-mac.yml is rewritten after the builder, not inside the DMG staple h
         releaseDate: '2026-01-01T00:00:00.000Z',
       }),
     )
-    await rewriteMacUpdateFeed(dir)
+    await rewriteMacUpdateFeed(dir, { releaseNotes: 'Release notes body' })
     const doc = yaml.load(readFileSync(ymlPath, 'utf8'))
     const zipSha = await sha512Base64(zip)
     const dmgSha = await sha512Base64(dmg)
@@ -503,6 +503,29 @@ test('latest-mac.yml is rewritten after the builder, not inside the DMG staple h
     const written = readFileSync(ymlPath, 'utf8')
     assert.equal(written.includes('stale-dmg-sha'), false)
     assert.equal(written.includes('stale-zip-sha'), false)
+
+    const jsonFeedPath = path.join(dir, 'latest-mac.json')
+    assert.equal(existsSync(jsonFeedPath), true)
+    const jsonFeed = JSON.parse(readFileSync(jsonFeedPath, 'utf8'))
+    assert.equal(jsonFeed.version, '0.3.8')
+    assert.equal(jsonFeed.releaseName, 'Cuttler 0.3.8')
+    assert.equal(jsonFeed.releaseNotes, 'Release notes body')
+    assert.equal(jsonFeed.htmlUrl, 'https://github.com/displaay/font-butler/releases/tag/v0.3.8')
+    assert.equal(jsonFeed.releaseDate, '2026-01-01T00:00:00.000Z')
+    assert.equal(jsonFeed.files.arm64.zip.name, zipName)
+    assert.equal(jsonFeed.files.arm64.zip.sha512, zipSha)
+    assert.equal(jsonFeed.files.arm64.zip.size, Buffer.byteLength(zipBytes))
+    assert.equal(
+      jsonFeed.files.arm64.zip.url,
+      `https://github.com/displaay/font-butler/releases/download/v0.3.8/${zipName}`,
+    )
+    assert.equal(jsonFeed.files.arm64.dmg.name, dmgName)
+    assert.equal(jsonFeed.files.arm64.dmg.sha512, dmgSha)
+    assert.equal(jsonFeed.files.arm64.dmg.size, Buffer.byteLength(dmgBytes))
+    assert.equal(
+      jsonFeed.files.arm64.dmg.url,
+      `https://github.com/displaay/font-butler/releases/download/v0.3.8/${dmgName}`,
+    )
 
     writeFileSync(
       ymlPath,
@@ -596,6 +619,14 @@ test('the publish check hashes the stapled DMG and zip and does not upload a DMG
     assert.deepEqual(sizeMismatch, [`latest-mac.yml size for ${zipName} does not match the file on disk.`])
     const sizeAsserted = await assertNotarizedMacRelease(root, '0.3.8')
     assert.ok(sizeAsserted.includes(`latest-mac.yml size for ${zipName} does not match the file on disk.`))
+
+    await rewriteMacUpdateFeed(releaseDir)
+    const jsonFeedPath = path.join(releaseDir, 'latest-mac.json')
+    const brokenJson = JSON.parse(readFileSync(jsonFeedPath, 'utf8'))
+    brokenJson.files.arm64.dmg.sha512 = 'bad-sha'
+    writeFileSync(jsonFeedPath, JSON.stringify(brokenJson))
+    const jsonMismatch = await updateFeedFailures({ dmg, zip, feed })
+    assert.deepEqual(jsonMismatch, [`latest-mac.json sha512 for ${dmgName} does not match the file on disk.`])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -607,7 +638,7 @@ function writeVersionedRelease(root, version, { testFeed = false } = {}) {
   mkdirSync(path.join(releaseDir, 'mac-arm64', appName), { recursive: true })
   mkdirSync(path.join(releaseDir, 'mac', appName), { recursive: true })
   const stem = `Font-Buttler-${version}-arm64`
-  for (const name of [`${stem}.dmg`, `${stem}.zip`, `${stem}.zip.blockmap`, 'latest-mac.yml']) {
+  for (const name of [`${stem}.dmg`, `${stem}.zip`, `${stem}.zip.blockmap`, 'latest-mac.yml', 'latest-mac.json']) {
     writeFileSync(path.join(releaseDir, name), name)
   }
   return releaseDir
@@ -639,6 +670,7 @@ test('publish uploads only the version-matched arm64 archives', async () => {
         'Font-Buttler-0.3.8-arm64.zip',
         'Font-Buttler-0.3.8-arm64.zip.blockmap',
         'latest-mac.yml',
+        'latest-mac.json',
       ],
     )
     const calls = []
@@ -660,6 +692,7 @@ test('publish uploads only the version-matched arm64 archives', async () => {
         'Font-Buttler-0.3.8-arm64.zip',
         'Font-Buttler-0.3.8-arm64.zip.blockmap',
         'latest-mac.yml',
+        'latest-mac.json',
       ],
     )
     assert.equal(upload.some((arg) => String(arg).includes('0.3.7')), false)
@@ -677,6 +710,7 @@ function ghDraftExec(calls, args, { uploadStatus = 0 } = {}) {
           'Font-Buttler-0.3.8-arm64.zip',
           'Font-Buttler-0.3.8-arm64.zip.blockmap',
           'latest-mac.yml',
+          'latest-mac.json',
         ]
       : []
     return { status: 0, output: JSON.stringify({ isDraft: true, assets: names.map((name) => ({ name })) }) }
@@ -691,6 +725,7 @@ test('a missing GitHub Release stays a draft after upload', async () => {
     'release/Font-Buttler-0.3.8-arm64.zip',
     'release/Font-Buttler-0.3.8-arm64.zip.blockmap',
     'release/latest-mac.yml',
+    'release/latest-mac.json',
   ]
   const calls = []
   const drafted = await publishVersionedMacRelease({
@@ -766,6 +801,7 @@ test('resuming a draft rejects extra assets and accepts an exact set', async () 
     'release/Font-Buttler-0.3.8-arm64.zip',
     'release/Font-Buttler-0.3.8-arm64.zip.blockmap',
     'release/latest-mac.yml',
+    'release/latest-mac.json',
   ]
   const expected = files.map((file) => path.basename(file))
   const extraName = 'Font-Buttler-0.3.7-arm64.dmg'
@@ -852,6 +888,7 @@ test('publish requires the remote tag commit to equal HEAD and a clean tree', as
     'release/Font-Buttler-0.3.8-arm64.zip',
     'release/Font-Buttler-0.3.8-arm64.zip.blockmap',
     'release/latest-mac.yml',
+    'release/latest-mac.json',
   ]
   const head = 'a'.repeat(40)
   const other = 'b'.repeat(40)

@@ -106,6 +106,13 @@ contextBridge.exposeInMainWorld('fontButlerDesktop', {
   openFinderSyncLoginItems: () => ipcRenderer.invoke('open-finder-sync-login-items'),
   getFinderSyncAgentStatus: () => ipcRenderer.invoke('get-finder-sync-agent-status'),
   setFinderSyncAgentEnabled: (enabled) => ipcRenderer.invoke('set-finder-sync-agent-enabled', enabled),
+  checkAppUpdate: (refresh) => ipcRenderer.invoke('check-app-update', refresh === true),
+  getAppUpdateState: () => ipcRenderer.invoke('app-update-state'),
+  onAppUpdate: (callback) => {
+    const listener = (_event, payload) => callback(payload)
+    ipcRenderer.on('app-update', listener)
+    return () => ipcRenderer.removeListener('app-update', listener)
+  },
   installAppUpdate: () => ipcRenderer.invoke('install-app-update'),
   getAppUpdateInstallState: () => ipcRenderer.invoke('app-update-install-state'),
   onAppUpdateInstall: (callback) => {
