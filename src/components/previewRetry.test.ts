@@ -214,7 +214,12 @@ async function activateRetry(retry: HTMLButtonElement, kind: 'Enter' | ' ' | 'cl
 }
 
 function siblingCardButton(retry: HTMLElement): HTMLButtonElement {
-  const card = retry.parentElement?.querySelector(':scope > button:not([data-preview-retry])')
+  const parent = retry.parentElement
+  const marked = parent?.querySelector('[data-instance-select]')
+  const card =
+    marked?.tagName === 'BUTTON' && !marked.hasAttribute('disabled')
+      ? marked
+      : parent?.querySelector(':scope > button:not([data-preview-retry])')
   assert.equal(card?.tagName, 'BUTTON')
   return card as HTMLButtonElement
 }
