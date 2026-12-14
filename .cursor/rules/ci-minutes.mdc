@@ -1,0 +1,12 @@
+---
+description: Keep GitHub Actions minutes down by batching work and testing locally
+alwaysApply: true
+---
+
+# CI minutes
+
+- Group related fixes into one pull request per feature or per day.
+- Batch review fixes into one push.
+- Work in a draft pull request and mark it ready only once, at the end.
+- Before every push, run `npm run lint`, `npm test`, and `npm run build`. `npm run build` starts with `tsc -b`, which is the typecheck. Do not push to find out whether CI passes.
+- Use a normal (non-fast) model at low or medium effort.
