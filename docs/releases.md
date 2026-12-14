@@ -106,7 +106,7 @@ Install and Switch of fonts are not part of this path. Offline, GitHub API failu
 
 ## How to cut a signed release
 
-Signed releases are built on the release Mac (the machine whose login keychain has `Developer ID Application: DANIEL QUISEK (A7WWML89LQ)`). GitHub Actions does not have that certificate or the notary profile, and its publish step refuses an ad-hoc package.
+Signed releases are built on the release Mac (the machine whose login keychain has `Developer ID Application: DANIEL QUISEK (A7WWML89LQ)`). GitHub Actions does not have that certificate or the notary profile, so it does not sign, notarize, or publish.
 
 Run the release build from a clean worktree of `origin/main` (after the version bump is on `main`):
 
@@ -217,11 +217,11 @@ Redesigned Settings dialog with 13 lightweight subcategories (#131), Grid View w
 If you are on Font Buttler 0.3.8 or earlier, download this version manually once and replace the app. Those builds were ad-hoc signed, and their Update badge does not install. After this signed version is the one you run, later releases install from the Update badge next to Settings.
 ```
 
-Tag push still starts [`.github/workflows/release.yml`](../.github/workflows/release.yml). That job runs tests on Ubuntu and `npm run dist` on a macOS runner. The runner has no Developer ID certificate, so `npm run dist` ad-hoc signs and does not notarize. Before `softprops/action-gh-release`, `scripts/assert-notarized-mac-release.mjs` fails that job. GitHub Actions cannot publish an ad-hoc or un-notarized build. The signed files are uploaded as a draft by `npm run publish:mac` on the release Mac. A person publishes that draft only after checking the downloaded DMG.
+Pushing a `v*` tag does not start GitHub Actions. CI already ran that commit on `main`, and Actions has no Developer ID certificate or notary profile. The signed files are uploaded as a draft by `npm run publish:mac` on the release Mac. A person publishes that draft only after checking the downloaded DMG.
 
 `npm run release:mac` and `npm run dist` both pass `--publish never`. electron-builder still writes `latest-mac.yml` and the zip blockmap. Do not run `electron-builder --publish always`.
 
-To package on GitHub Actions without publishing, open **Actions → Release → Run workflow** and leave **publish** off. That package is the ad-hoc fallback and is not a release.
+To package on GitHub Actions without publishing, open **Actions → Release → Run workflow**. That run executes `npm run dist` (ad-hoc when the certificate is missing) and checks that the DMG, zip, blockmap, and `latest-mac.yml` exist. It does not notarize and it does not upload a Release.
 
 ## Signing
 
