@@ -4,7 +4,8 @@ import { displayStateParts } from './state'
 import type { CatalogEntry, FamilyGroup, SystemFace, ViewLayout } from './types'
 import type { RetailSyncView } from '../../shared/retail.ts'
 
-export const LIBRARY_GRID_GAP_REM = 1.25
+/** Matches the library pane padding (`p-3`, 0.75rem) so the gap equals the inset. */
+export const LIBRARY_GRID_GAP_REM = 0.75
 /** List and text rows sit flush; a 1px hairline inside each row is the separator. */
 export const LIBRARY_LIST_GAP_REM = 0
 export const LIBRARY_LIST_ROW_MIN_PX = 56

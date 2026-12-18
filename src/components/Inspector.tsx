@@ -469,13 +469,13 @@ export function Inspector({
     (item): item is SplitUninstallExtra => Boolean(item),
   )
   const actions = uninstallOnly ? (
-      <div className="flex max-w-[36rem] flex-wrap justify-end gap-1.5">
+      <div className="flex min-w-0 max-w-full flex-wrap justify-end gap-1.5">
         <Button size="sm" variant="destructive" className={dangerButtonClass} disabled={busy} onClick={onUninstall}>
           <CircleMinus /> Uninstall
         </Button>
       </div>
   ) : (
-      <div className="flex max-w-[36rem] flex-wrap justify-end gap-1.5">
+      <div className="flex min-w-0 max-w-full flex-wrap justify-end gap-1.5">
         {previewOnly ? (
           <>
             <Button size="sm" variant="outline" className={quietButtonClass} onClick={onOpenWithPreview}>
@@ -642,9 +642,9 @@ export function Inspector({
                 onOpenTester={onPaneChange ? () => onPaneChange('tester') : undefined}
               />
             ) : null}
-            <div className="grid items-start gap-8 md:grid-cols-[minmax(0,1fr)_240px]">
-              {files}
-              <section>
+            <div className="grid min-w-0 items-start gap-8 @min-[36rem]:grid-cols-[minmax(0,1fr)_minmax(0,240px)]">
+              <div className="min-w-0">{files}</div>
+              <section className="min-w-0">
                 <h3 className="mb-3 text-[13px] font-medium text-[var(--row-ink)]">Information</h3>
                 {meta}
                 {onFamilyRating && onFamilyComment ? (
@@ -774,8 +774,8 @@ function InspectorLayout({
   const glyphsTab = pane === 'glyphs'
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--background)]">
-      <div className="flex shrink-0 items-start justify-between gap-4 px-5 pt-3 pb-4">
+    <div className="detail-pane flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--background)]">
+      <div className="flex min-w-0 shrink-0 flex-wrap items-start justify-between gap-x-4 gap-y-2 px-5 pt-3 pb-4">
         {header}
         {actions}
       </div>
@@ -788,10 +788,10 @@ function InspectorLayout({
         {glyphsTab ? (
           <div className="flex h-full min-h-0 flex-col">{panel}</div>
         ) : pane === 'tester' ? (
-          <div className="flex h-full min-h-0 flex-col px-5 pb-5">{panel}</div>
+          <div className="flex h-full min-h-0 min-w-0 flex-col px-5 pb-5">{panel}</div>
         ) : (
           <ScrollArea className="overlay-scroll-on-scroll h-full" overlay>
-            <div className="px-5 pb-5">{panel}</div>
+            <div className="@container min-w-0 px-5 pb-5">{panel}</div>
           </ScrollArea>
         )}
       </div>
@@ -873,7 +873,7 @@ function SystemInspectorBody({
     </>
   )
   const actions = (
-    <div className="flex max-w-[36rem] flex-wrap justify-end gap-1.5">
+    <div className="flex min-w-0 max-w-full flex-wrap justify-end gap-1.5">
       <Button variant="outline" size="sm" className={quietButtonClass} onClick={onRevealSystem}>
         <FolderOpen /> Show in Finder
       </Button>
@@ -1005,14 +1005,14 @@ function DetailSpecimen({
     previewAvailable,
   )
   return (
-    <div data-detail-specimen="" className="-mx-5 border-y border-[var(--row-hairline)] px-5 py-4">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <p className="text-[11px] font-medium tracking-[0.04em] text-[var(--row-meta)] uppercase">{line}</p>
+    <div data-detail-specimen="" className="-mx-5 min-w-0 border-y border-[var(--row-hairline)] px-5 py-4">
+      <div className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <p className="min-w-0 break-words text-[11px] font-medium tracking-[0.04em] text-[var(--row-meta)] uppercase">{line}</p>
         {onOpenTester ? (
           <button
             type="button"
             data-open-tester=""
-            className="inline-flex items-center gap-1.5 text-[13px] text-[var(--row-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--background)]"
+            className="inline-flex shrink-0 items-center gap-1.5 text-[13px] text-[var(--row-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--background)]"
             onClick={onOpenTester}
           >
             Open in Tester
@@ -1033,7 +1033,7 @@ function DetailSpecimen({
           </div>
         ) : (
           <div
-            className="truncate text-[40px] leading-tight text-[var(--row-ink)]"
+            className="break-words text-[40px] leading-tight text-[var(--row-ink)]"
             style={{ fontFamily: `"${resolvedFamily}"` }}
           >
             {text.split('\n')[0]}

@@ -50,8 +50,8 @@ afterEach(() => {
   document.body.replaceChildren()
 })
 
-test('zero-count filter rows stay hidden unless that filter is active', () => {
-  assert.equal(libraryFilterRowVisible(0, false), false)
+test('zero-count filter rows stay listed whether or not the filter is active', () => {
+  assert.equal(libraryFilterRowVisible(0, false), true)
   assert.equal(libraryFilterRowVisible(0, true), true)
   assert.equal(libraryFilterRowVisible(4, false), true)
 })
@@ -184,8 +184,10 @@ test('the nav keeps Fonts and On this Mac, and Settings is an icon button', asyn
   const otf = document.querySelector('[aria-label="Filter otf"]')
   const ttf = document.querySelector('[aria-label="Filter ttf"]')
   assert.ok(installed instanceof view.HTMLElement)
-  assert.equal(deactivated, null)
-  assert.equal(otf, null)
+  assert.ok(deactivated instanceof view.HTMLElement)
+  assert.ok(otf instanceof view.HTMLElement)
+  assert.equal(deactivated.textContent?.replace(/\s+/g, ' ').includes('0'), false)
+  assert.equal(otf.textContent?.replace(/\s+/g, ' ').includes('0'), false)
   assert.equal(installed.textContent?.replace(/\s+/g, ' ').includes('2'), false)
   assert.match(notInstalled?.textContent ?? '', /0/)
   assert.equal(ttf?.textContent?.includes('4'), false)

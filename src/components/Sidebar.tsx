@@ -165,8 +165,8 @@ function foundryFilterRows(
   selected: readonly string[],
 ): { id: string; label: string }[] {
   const names = new Set<string>()
-  for (const [key, count] of Object.entries(counts)) {
-    if (key.startsWith('foundry:') && count > 0) names.add(key.slice('foundry:'.length))
+  for (const key of Object.keys(counts)) {
+    if (key.startsWith('foundry:')) names.add(key.slice('foundry:'.length))
   }
   for (const id of selected) {
     if (id.startsWith('foundry:')) names.add(id.slice('foundry:'.length))

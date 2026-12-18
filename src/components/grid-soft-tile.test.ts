@@ -434,7 +434,10 @@ test('grid metadata keeps tags, rating, trial, subtitle, and source path', async
     ),
   )
   try {
-    assert.equal(host.querySelector('[aria-label="Displaay retail"]') != null, true)
+    const retail = host.querySelector('[aria-label="Displaay retail"]')
+    assert.ok(retail)
+    assert.equal(retail.querySelector('svg') != null, true)
+    assert.equal(retail.textContent?.trim(), '')
     assert.equal(host.querySelector('[aria-label="Display"]') != null, true)
     assert.equal(host.querySelector('[data-family-rating="4"]')?.textContent?.includes('4'), true)
     assert.equal(host.textContent?.includes('Trial'), true)

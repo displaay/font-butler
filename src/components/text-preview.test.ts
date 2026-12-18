@@ -171,6 +171,8 @@ test('editing one text card rewrites the sample on every card', async () => {
     assert.equal(fields.length, 2)
     assert.equal(fields[0]?.value, DEFAULT_TEXT_PREVIEW)
     assert.equal(fields[1]?.value, DEFAULT_TEXT_PREVIEW)
+    assert.match(fields[0]?.className ?? '', /overflow-hidden/)
+    assert.match(fields[1]?.className ?? '', /overflow-hidden/)
     assert.equal(fields[0]?.getAttribute('aria-label'), 'Sample text for Alpha Sans')
     await act(async () => {
       setTextarea(fields[0] as HTMLTextAreaElement, 'Pack my box with five dozen liquor jugs.')

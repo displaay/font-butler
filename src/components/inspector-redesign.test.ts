@@ -410,6 +410,12 @@ test('a missing source shows the specimen sample instead of waiting forever', as
     assert.ok(specimen)
     assert.equal(specimen.querySelector('[aria-label="Loading preview"]'), null)
     assert.match(specimen.textContent ?? '', /The quick brown fox jumps over the lazy type/)
+    const sample = [...specimen.querySelectorAll('div')].find(
+      (node) => node.className.includes('text-[40px]') && node.textContent?.includes('The quick brown fox'),
+    )
+    assert.match(sample?.className ?? '', /break-words/)
+    assert.equal(sample?.className.includes('truncate'), false)
+    assert.ok(host.host.querySelector('.detail-pane'))
   } finally {
     await host.unmount()
   }

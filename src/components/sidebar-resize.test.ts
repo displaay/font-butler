@@ -183,7 +183,42 @@ test('filter rows truncate labels and show the count only on the active row', as
     [...deactivated.querySelectorAll('span')].some((node) => node.textContent?.trim() === '3'),
     false,
   )
-  assert.equal(document.querySelector('button[aria-label="Filter not installed"]'), null)
+  const notInstalled = document.querySelector('button[aria-label="Filter not installed"]')
+  assert.ok(notInstalled instanceof view.HTMLElement)
+  assert.equal(
+    [...notInstalled.querySelectorAll('span')].some((node) => node.textContent?.trim() === '0'),
+    false,
+  )
+
+  await act(async () => {
+    root.unmount()
+  })
+  host.remove()
+})
+
+test('a visible foundry group keeps a zero-count foundry, and a hidden group stays out', async () => {
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  await act(async () => {
+    root.render(
+      React.createElement(LibraryFilterGroups, {
+        groups: [
+          { id: 'foundry', visible: true },
+          { id: 'status', visible: false },
+        ],
+        libraryFilters: [],
+        libraryFilterCounts: { 'foundry:Displaay': 2, 'foundry:Empty': 0 },
+        onLibraryFiltersChange: () => {},
+        filterGroupsOpen: { Foundries: true, Status: true },
+        onFilterGroupsOpenChange: () => {},
+      }),
+    )
+  })
+
+  assert.ok(document.querySelector('button[aria-label="Filter displaay"]'))
+  assert.ok(document.querySelector('button[aria-label="Filter empty"]'))
+  assert.equal(document.querySelector('button[aria-label="Filter installed"]'), null)
 
   await act(async () => {
     root.unmount()
