@@ -136,9 +136,9 @@ test('list and text row estimates match the flat row and specimen band', () => {
   assert.ok(libraryTextRowHeightPx(4.25, 16, 2, 1) > libraryTextRowHeightPx(4.25, 16, 0, 1))
 })
 
-test('soft-tile grid rows keep a fixed specimen height and a 20px gap', () => {
-  assert.equal(LIBRARY_GRID_GAP_REM, 1.25)
-  assert.equal(libraryGapPx('grid', 16), 20)
+test('soft-tile grid rows keep a fixed specimen height and a gap equal to the pane padding', () => {
+  assert.equal(LIBRARY_GRID_GAP_REM, 0.75)
+  assert.equal(libraryGapPx('grid', 16), 12)
   assert.equal(libraryGridRowHeightPx(2, 16, 0), 181)
   assert.equal(libraryGridRowHeightPx(6.5, 13.5, 0), 181)
   assert.equal(libraryGridRowHeightPx(4.25, 16, 2), 181 + 34)
