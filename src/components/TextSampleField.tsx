@@ -42,8 +42,16 @@ export function TextSampleField({
     function fit() {
       const node = ref.current
       if (!node) return
+      // Measure with the scrollbar suppressed. A textarea's default overflow
+      // reports a height one pixel short once a deep descender is painted,
+      // which is what draws the stray vertical bar on a one-line sample.
       node.style.height = 'auto'
-      node.style.height = `${node.scrollHeight}px`
+      let next = node.scrollHeight
+      node.style.height = `${next}px`
+      for (let guard = 0; guard < 4 && node.scrollHeight > node.clientHeight; guard += 1) {
+        next = node.scrollHeight
+        node.style.height = `${next}px`
+      }
     }
 
     fit()
@@ -91,7 +99,7 @@ export function TextSampleField({
           event.stopPropagation()
         }}
         className={cn(
-          'font-preview w-full resize-none bg-transparent text-inherit outline-none placeholder:text-current/40 focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-inset',
+          'font-preview w-full resize-none overflow-hidden bg-transparent text-inherit outline-none placeholder:text-current/40 focus-visible:ring-2 focus-visible:ring-[var(--tile-ring)] focus-visible:ring-inset',
           flush ? 'px-0 py-0' : 'px-3 py-3',
         )}
         style={{

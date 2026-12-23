@@ -467,6 +467,20 @@ body {
   max-width: 100% !important;
 }
 
+/* Same table-growth bug in the font detail pane: a nowrap specimen or a
+   two-column block stretches the viewport and clips the right padding. */
+.detail-pane [data-radix-scroll-area-viewport] {
+  overflow-x: hidden !important;
+}
+
+.detail-pane [data-radix-scroll-area-viewport] > div {
+  display: flex !important;
+  flex-direction: column !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+}
+
 html[data-sidebar-resizing],
 html[data-sidebar-resizing] body {
   cursor: col-resize;

@@ -113,12 +113,8 @@ export function GridLocationIcons({
         </span>
       ) : null}
       {retail ? (
-        <span
-          title="Displaay retail"
-          aria-label="Displaay retail"
-          className="inline-flex size-[13px] items-center justify-center rounded-full text-[8px] font-bold leading-none ring-1 ring-inset ring-current"
-        >
-          D
+        <span title="Displaay retail" aria-label="Displaay retail" className="inline-flex size-3 items-center justify-center">
+          <DisplaayMark className="size-3" />
         </span>
       ) : null}
       {source ? (
